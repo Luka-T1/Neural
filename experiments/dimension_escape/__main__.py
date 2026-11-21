@@ -13,9 +13,9 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 
 from neural.environment import WorldConfig
-from neural.organism import OrganismConfig
+from neural.organism import NaiveConfig, OrganismConfig
 
-from .harness import CONDITIONS, run_task, world_config_kwargs
+from .harness import CONDITIONS, DEFAULT_ORGANISM, ORGANISMS, run_task, world_config_kwargs
 from .report import build_report, render_markdown
 
 
@@ -45,6 +45,10 @@ def main(argv=None) -> int:
                     help="jednostrani zid: +1/-1 (faza 4); 0 = isključeno")
     ap.add_argument("--side-wall-mm", type=float, default=None, help="mm, >0; samo uz --escape-sign != 0")
     ap.add_argument("--record", action="store_true", help="snimi spajkove i stanja u <out>/recordings + timeline.json")
+    ap.add_argument("--organism", choices=ORGANISMS, default=DEFAULT_ORGANISM,
+                    help="naive = bez urođenog motornog znanja (podrazumevano); innate_cpg = stari half-center CPG")
+    ap.add_argument("--components", nargs="*", default=None,
+                    help="samo uz --organism naive: koje ljudske komponente uključiti (podrazumevano sve; prazno = nijedna)")
     ap.add_argument("--dt-ms", type=float, default=0.1)
     ap.add_argument("--out", default=None)
     ap.add_argument("--workers", type=int, default=0, help="0 = auto")
@@ -59,6 +63,16 @@ def main(argv=None) -> int:
         if a.escape_sign == 0:
             ap.error("--side-wall-mm zahteva --escape-sign != 0")
 
+    org_cfg = None
+    if a.components is not None:
+        if a.organism != "naive":
+            ap.error("--components važi samo uz --organism naive")
+        from neural.organism.naive import COMPONENTS
+        bad = sorted(set(a.components) - set(COMPONENTS))
+        if bad:
+            ap.error(f"nepoznate komponente {bad}; dozvoljeno {list(COMPONENTS)}")
+        org_cfg = {"components": tuple(a.components)}
+
     out = a.out or os.path.join("experiments", "dimension_escape", "results", time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(out, exist_ok=True)
     logging.basicConfig(filename=os.path.join(out, "run.log"), level=logging.INFO,
@@ -72,9 +86,9 @@ def main(argv=None) -> int:
         extra += (a.escape_sign,)
         if a.side_wall_mm is not None:
             extra += (a.side_wall_mm,)
-    if a.record:
-        extra = (a.roll_gain, a.escape_sign, a.side_wall_mm, True)
-    tasks = [(c, s, a.dims, a.duration_ms, a.dt_ms, a.trace_every_ms, out, None) + extra
+    if a.record or a.organism != DEFAULT_ORGANISM:
+        extra = (a.roll_gain, a.escape_sign, a.side_wall_mm, a.record, a.organism)
+    tasks = [(c, s, a.dims, a.duration_ms, a.dt_ms, a.trace_every_ms, out, org_cfg) + extra
              for c in conds for s in seeds]
     workers = a.workers or min(os.cpu_count() or 1, len(tasks))
     omit = {"roll_gain": 0.0, "escape_sign": 0, "side_wall_mm": None, "record": False}
@@ -86,7 +100,8 @@ def main(argv=None) -> int:
     else:
         with ProcessPoolExecutor(max_workers=workers) as ex:
             _collect(ex.map(run_task, tasks), results)
-    config = {"args": args_cfg, "git_hash": _git_hash(), "organism": OrganismConfig().to_dict(),
+    config = {"args": args_cfg, "git_hash": _git_hash(), "organism_kind": a.organism,
+              "organism": (NaiveConfig(**(org_cfg or {})) if a.organism == "naive" else OrganismConfig()).to_dict(),
               "world": dataclasses.asdict(WorldConfig(**world_config_kwargs(
                   a.dims, a.roll_gain, a.escape_sign, a.side_wall_mm))),
               "seed_scheme": "neural.core.seed.derive_seed(seed, name), names: world/body/organism/random_motor"}

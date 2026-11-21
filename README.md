@@ -26,7 +26,10 @@ neural list                              # tabela rezultata iz experiments/dimen
 neural show experiments/dimension_escape/results/dims2_seeds10 [--json]
 ```
 
-Presets: `quick` (2 dims, 2 seeda, 5 s), `phase1` (2 dims, 10 seedova, 60 s), `dims3` (3 dims, 10 seedova,
+Podrazumevani organizam je `naive` (bez urođenog znanja); `--organism innate_cpg` vraća stari CPG organizam,
+a `--components ...` bira ljudske komponente naivnog organizma (`docs/naive_organism.md`).
+
+Presets: `innate` (stari CPG organizam kao kontrola, 2 dims, 10 seedova, 60 s), `quick` (2 dims, 2 seeda, 5 s), `phase1` (2 dims, 10 seedova, 60 s), `dims3` (3 dims, 10 seedova,
 60 s), `roll` (3 dims, `roll_gain` 0.0125) i `phase4` (2 dims, `escape_sign` 1, zid 0.5 mm).
 Preset se zadaje ili poziciono (`neural run <preset>`) ili kao `--preset`; kad se zada oba, izlaz 2.
 Ostali argumenti (`--seeds`, `--dims`, `--condition`, `--duration-ms`, `--dt-ms`, `--roll-gain`, `--workers`,
@@ -46,11 +49,14 @@ report.json nema ključ `roll`. Bez `--record` report.json nema ključ `recordin
 
 - `neural/core`: stanje, integratori (RK4, exp-Euler), raspoređivač događaja, registar mehanizama, konfiguracija, seme.
 - `neural/mechanisms`: HH neuron, sinapse, STDP, DA-STDP, homeostaza, CPG (Matsuoka).
-- `neural/organism`: organizam (LIF, E/I 80/20, spiking half-center CPG, tri DA-STDP pravila).
+- `neural/organism`: `NaiveOrganism` (podrazumevan; bez urođenog motornog znanja, ljudske komponente se dodaju
+  jedna po jedna, vidi `docs/naive_organism.md`) i stari `Organism` (LIF, E/I 80/20, half-center CPG), sada samo
+  kontrola `--organism innate_cpg`.
 - `neural/body`: telo (senzorno-motorni interfejs, motorni neuroni sa šumom skaliranim sa dt).
 - `neural/environment`: N-D okruženje (`ChannelWorld`), roll (`roll_gain`, samo dims=3), jednostrani zid (`escape_sign`).
 - `neural/cli`: konzolna aplikacija `neural`.
-- `experiments/`: harness `dimension_escape` (izveštaji, snimanje, vremenska linija, statistika).
+- `experiments/`: harness `dimension_escape` (izveštaji, snimanje, vremenska linija, statistika) i interfejs
+  eksperimenta `experiments/dimension_escape/viewer` (`python -m experiments.dimension_escape.viewer`).
 - `src/neural`: ćelijski i sistemski modeli.
 - `docs/`: specifikacije (`docs/specs`), bibliografija (`docs/bibliography.md`), plan Dela 2 (`docs/plan_deo2.md`),
   poređenje sa bebama (`docs/infant_comparison.md`), sledljivost (`docs/traceability.md`).

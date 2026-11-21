@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from experiments.dimension_escape import harness
-from neural.organism import Organism
+from neural.organism import NaiveOrganism, Organism
 
 CONDS = ("full", "random_motor", "frozen", "no_da")
 
@@ -24,15 +24,16 @@ def spies(monkeypatch):
 
     monkeypatch.setattr(harness.Body, "reset", reset)
 
-    orig_step = Organism.step
+    for cls in (Organism, NaiveOrganism):  # podrazumevan je NaiveOrganism; Organism je kontrola innate_cpg
+        orig_step = cls.step
 
-    def step(self, s, dt):
-        log["in_shapes"].add(np.asarray(s).shape)
-        out = orig_step(self, s, dt)
-        log["out_shapes"].add(np.asarray(out).shape)
-        return out
+        def step(self, s, dt, _orig=orig_step):
+            log["in_shapes"].add(np.asarray(s).shape)
+            out = _orig(self, s, dt)
+            log["out_shapes"].add(np.asarray(out).shape)
+            return out
 
-    monkeypatch.setattr(Organism, "step", step)
+        monkeypatch.setattr(cls, "step", step)
 
     orig_snap = harness._snapshot
 

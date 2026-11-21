@@ -11,6 +11,8 @@ from experiments.dimension_escape.harness import run_one
 BASE = ["--seeds", "1", "--duration-ms", "250", "--workers", "1", "--trace-every-ms", "1.0", "--condition", "all"]
 KEYS = {"t", "spike_t_ms", "spike_idx", "pop_names", "pop_bounds", "da_phasic", "d", "novelty_bar",
         "elig_sens_exc", "elig_exc_cpg", "elig_cross", "premotor", "commands"}
+NAIVE_KEYS = {"t", "spike_t_ms", "spike_idx", "pop_names", "pop_bounds", "da_phasic", "d", "novelty_bar",
+              "elig_sens_exc", "elig_exc_exc", "elig_exc_motor", "premotor", "commands"}
 
 
 def _scrub(o):
@@ -34,8 +36,16 @@ def test_run_one_identical_with_and_without_record(tmp_path):
         assert np.array_equal(za[k], zb[k]), k
 
 
-def test_record_keys_and_shapes(tmp_path):
+def test_record_keys_and_shapes_naive(tmp_path):
     r = run_one("full", 0, 2, 250.0, 0.1, 1.0, str(tmp_path), None, 0.0, 0, None, True)
+    z = np.load(r["recording_path"], allow_pickle=False)
+    assert set(z.files) == NAIVE_KEYS
+    assert list(z["pop_names"]) == ["sens", "exc", "inh", "motor"] and z["pop_bounds"].shape == (4, 2)
+    assert np.array_equal(z["da_phasic"], r["da"])
+
+
+def test_record_keys_and_shapes(tmp_path):
+    r = run_one("full", 0, 2, 250.0, 0.1, 1.0, str(tmp_path), None, 0.0, 0, None, True, "innate_cpg")
     assert r["recording_path"] == os.path.join(str(tmp_path), "recordings", "full_seed0.npz")
     z = np.load(r["recording_path"], allow_pickle=False)
     assert set(z.files) == KEYS
@@ -51,6 +61,7 @@ def test_random_motor_record_has_nan(tmp_path):
     r = run_one("random_motor", 0, 2, 100.0, 0.1, 1.0, str(tmp_path), None, 0.0, 0, None, True)
     z = np.load(r["recording_path"])
     assert z["spike_idx"].size == 0 and np.isnan(z["d"]).all() and np.isnan(z["elig_cross"]).all()
+    assert z["pop_bounds"].shape == (5, 2)
 
 
 def test_record_requires_out_dir():

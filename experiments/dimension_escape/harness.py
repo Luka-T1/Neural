@@ -18,9 +18,22 @@ from neural.body import Body, BodyConfig
 from neural.body.proprio import activation_step
 from neural.core.seed import derive_seed, subsystem_rng
 from neural.environment import ChannelWorld, WorldConfig
-from neural.organism import Organism, OrganismConfig
+from neural.organism import NaiveConfig, NaiveOrganism, Organism, OrganismConfig
 
 CONDITIONS = ("full", "random_motor", "frozen", "no_da")
+# naive: organizam bez urođenog motornog znanja (podrazumevano); innate_cpg: stari half-center CPG (kontrola)
+ORGANISMS = ("naive", "innate_cpg")
+DEFAULT_ORGANISM = "naive"
+
+
+def make_organism(kind: str, cfg: dict | None, seed: int, plasticity: bool, dopamine: bool):
+    if kind == "naive":
+        return NaiveOrganism(NaiveConfig(**cfg) if cfg else NaiveConfig(), seed=seed,
+                             plasticity=plasticity, dopamine=dopamine)
+    if kind == "innate_cpg":
+        return Organism(OrganismConfig(**cfg) if cfg else OrganismConfig(), seed=seed,
+                        plasticity=plasticity, dopamine=dopamine)
+    raise ValueError(f"nepoznat organizam: {kind!r}; dozvoljeno {ORGANISMS}")
 OU_TAU_MS = 200.0
 OU_MEAN_NA = 1.0
 OU_SD_NA = 0.5
@@ -97,7 +110,8 @@ def world_config_kwargs(dims: int, roll_gain: float = 0.0, escape_sign: int = 0,
 def run_one(cond: str, seed: int, dims: int, duration_ms: float, dt_ms: float,
             trace_every_ms: float, out_dir: str | None, org_cfg: dict | None = None,
             roll_gain: float = 0.0, escape_sign: int = 0,
-            side_wall_mm: float | None = None, record: bool = False) -> dict:
+            side_wall_mm: float | None = None, record: bool = False,
+            organism: str = DEFAULT_ORGANISM) -> dict:
     if cond not in CONDITIONS:
         raise ValueError(f"nepoznat uslov: {cond}")
     if record and not out_dir:
@@ -106,14 +120,15 @@ def run_one(cond: str, seed: int, dims: int, duration_ms: float, dt_ms: float,
     wcfg = WorldConfig(**world_config_kwargs(dims, roll_gain, escape_sign, side_wall_mm))
     world = ChannelWorld(wcfg, seed=derive_seed(seed, "world"))
     body = Body(world, BodyConfig(dt_ms=dt_ms), rng=subsystem_rng(seed, "body"))
-    cfg = OrganismConfig(**org_cfg) if org_cfg else OrganismConfig()
+    if organism not in ORGANISMS:
+        raise ValueError(f"nepoznat organizam: {organism!r}; dozvoljeno {ORGANISMS}")
     org = None
     ou = None
     if cond == "random_motor":
         ou = OUMotor(derive_seed(seed, "random_motor"))
     else:
-        org = Organism(cfg, seed=derive_seed(seed, "organism"), plasticity=(cond != "frozen"),
-                       dopamine=(cond != "no_da"))
+        org = make_organism(organism, org_cfg, derive_seed(seed, "organism"),
+                            plasticity=(cond != "frozen"), dopamine=(cond != "no_da"))
 
     rec = None
     if record:
@@ -162,7 +177,7 @@ def run_one(cond: str, seed: int, dims: int, duration_ms: float, dt_ms: float,
     cmd_arr: np.ndarray = np.asarray(cmds, dtype=float)
     da_arr: np.ndarray = np.asarray(das, dtype=float)
     w_arr: np.ndarray = np.asarray(ws, dtype=float)
-    res: dict = {"cond": cond, "seed": seed, "escaped": escaped, "t_escape_ms": t_escape,
+    res: dict = {"cond": cond, "organism": organism, "seed": seed, "escaped": escaped, "t_escape_ms": t_escape,
            "wall_s": time.time() - t0, "t": t_arr, "x": x_arr, "da": da_arr,
            "w_cross": w_arr, "q": q_arr, "cmd": cmd_arr}
     if roll_gain != 0.0:
@@ -191,5 +206,5 @@ def run_task(args):
     """Ulaz za ProcessPoolExecutor (picklable na nivou modula; Windows spawn).
 
     Oblici args: 8 članova (faze 1/2), 9 (+roll_gain), 10 (+roll_gain, escape_sign),
-    11 (+roll_gain, escape_sign, side_wall_mm), 12 (+record)."""
+    11 (+roll_gain, escape_sign, side_wall_mm), 12 (+record), 13 (+organism)."""
     return run_one(*args)

@@ -30,6 +30,7 @@ PRESETS: dict[str, list[str]] = {
     "roll": ["--dims", "3", "--seeds", "10", "--duration-ms", "60000", "--roll-gain", "0.0125"],
     "phase4": ["--dims", "2", "--seeds", "10", "--duration-ms", "60000", "--escape-sign", "1",
                "--side-wall-mm", "0.5"],
+    "innate": ["--dims", "2", "--seeds", "10", "--duration-ms", "60000", "--organism", "innate_cpg"],
 }
 
 PRESET_HELP: dict[str, str] = {
@@ -38,12 +39,13 @@ PRESET_HELP: dict[str, str] = {
     "dims3": "3 dimenzije bez roll-a: 3 dims, 10 seedova, 60 s",
     "roll": "faza 3: 3 dims sa roll-gain 0.0125 rad/ms, 10 seedova, 60 s",
     "phase4": "faza 4: jednostrani zid, 2 dims, escape-sign +1, zid 0.5 mm, 10 seedova, 60 s",
+    "innate": "kontrola: stari organizam sa urođenim CPG-om (innate_cpg), 2 dims, 10 seedova, 60 s",
 }
 
 RUN_EPILOG = (
     "Ostali argumenti se prosleđuju harness-u (experiments.dimension_escape): "
     "--seeds, --dims, --condition, --duration-ms, --dt-ms, --roll-gain, --escape-sign, --side-wall-mm, --workers, --out, "
-    "--trace-every-ms, --record. Poslednja vrednost pobeđuje, pa korisnički argumenti zamenjuju preset. "
+    "--trace-every-ms, --record, --organism (naive | innate_cpg), --components. Poslednja vrednost pobeđuje, pa korisnički argumenti zamenjuju preset. "
     "Preset ide odmah posle `run` (pozicioni) ili preko --preset, ne oba."
 )
 
