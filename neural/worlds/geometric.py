@@ -78,3 +78,74 @@ def make_world(name_or_spec="rov", dims: int | None = None, geometry_seed: int =
     if dims is not None:
         spec = replace(spec, dims=int(dims))
     return GeometricWorld(spec, geometry_seed=geometry_seed, entropy=entropy, body=body)
+
+
+def _unit(v):
+    n = math.sqrt(float(v @ v))
+    return v / n if n > 1e-12 else v * 0.0
+
+
+class GeometricWorld:
+    def __init__(self, spec: WorldSpec | None = None, geometry_seed: int = 0, entropy=None, body=None):
+        self.spec = spec or WorldSpec()
+        self.geometry_seed = int(geometry_seed)
+        ss = _seq(entropy)
+        self.entropy = int(ss.entropy)
+        self._rng = np.random.default_rng(ss)
+        self.mass_kg = float(body["mass_kg"]) if body else 3.5
+        self.length_m = float(body["length_m"]) if body else 0.5
+        D = self.spec.dims
+        j = np.arange(D)
+        self._slope = np.where(j == 0, 0.0, self.spec.slope)
+        self._run = self.spec.trench_run_m * self.spec.run_growth ** np.maximum(j - 1, 0)
+        if not self.spec.trench:
+            self._slope[:] = 0.0
+        self.reset()
+
+    def reset(self):
+        s, D = self.spec, self.spec.dims
+        g = np.random.default_rng(self.geometry_seed)
+        L = self.length_m
+        x0 = g.uniform(-1.0, 1.0)
+        self.P = np.zeros((3, D))
+        self.P[:, 0] = x0 + np.array([L / 2, 0.0, -L / 2])
+        self.V = np.zeros((3, D))
+        self.b1 = np.zeros(D)
+        self.c = np.zeros(D)
+        if D >= 2:
+            v = g.standard_normal(D)
+            v[0] = 0.0
+            self.b1 = _unit(v)
+        if D >= 3:
+            v = g.standard_normal(D)
+            v[0] = 0.0
+            v -= (v @ self.b1) * self.b1
+            self.c = _unit(v)
+        self.e = _unit(self.P[0] - self.P[2])
+        self.t = 0.0
+        self._hold = np.zeros(D)
+        self.opened_ms = [None] * D
+        self.max_reach = np.zeros(D)
+        self._yaw = 0.0
+        self._roll = 0.0
+        self._wall = np.zeros((3, D))
+        self._Vh_prev = np.zeros(D)
+        self._acc = np.zeros(D)
+
+    # ------------------------------------------------------- geometrija tela
+    def geometry(self) -> dict:
+        """Veličine u koordinatama tela (metri), bez položaja u prostoru."""
+        H, M, T = self.P
+        r = H - T
+        off = M - 0.5 * (H + T)
+        d = float(off @ self.b1) if self.spec.dims >= 2 else 0.0
+        vr = self.V[0] - self.V[2]
+        return {"L": math.sqrt(float(r @ r)), "d": d,
+                "L_dot": float(vr @ self.e),
+                "has_side": bool(np.any(self.b1)), "has_twist": bool(np.any(self.c))}
+
+    def _grad_h(self, p):
+        s = self.spec
+        a = np.abs(p) - s.trench_half_width_m
+        on_ramp = (a > 0) & (a < self._run)
+        return np.where(on_ramp, np.sign(p) * self._slope, 0.0)
