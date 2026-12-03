@@ -27,7 +27,8 @@ from dataclasses import dataclass, asdict
 
 import numpy as np
 
-from neural.organism.anatomy import N_AFFERENT, N_MUSCLE, N_PAIRS, SKIN, VESTIBULAR, INTERO
+from neural.organism.anatomy import N_AFFERENT, N_MUSCLE, N_PAIRS, SKIN, VESTIBULAR, INTERO, VISION
+from neural.soma.eyespots import Eyespots, eye_anatomy
 
 def _seq(entropy):
     """Izvor slučajnosti života; None = operativni sistem (pravi izvor entropije)."""
@@ -69,15 +70,17 @@ SIGNED_AFFERENTS = tuple(np.flatnonzero(_SIGNED).tolist())
 
 
 class Soma:
-    def __init__(self, config: SomaConfig | None = None, entropy=None):
+    def __init__(self, config: SomaConfig | None = None, entropy=None, eyes: str = "on"):
         self.cfg = config or SomaConfig()
         ss = _seq(entropy)
         self.entropy = int(ss.entropy)
         self._rng = np.random.default_rng(ss)
+        # receptori svetla: "on" vid, "off" slep (tamni šum), "shuffled" ista statistika bez informacije
+        self.eyes = Eyespots(np.random.default_rng([self.entropy % (2 ** 63), 17]), mode=eyes)
         self.reset()
 
     def physique(self) -> dict:
-        return {"mass_kg": self.cfg.mass_kg, "length_m": self.cfg.length_m}
+        return {"mass_kg": self.cfg.mass_kg, "length_m": self.cfg.length_m, "eyes": eye_anatomy()}
 
     def reset(self):
         c = self.cfg
@@ -175,5 +178,6 @@ class Soma:
         r[INTERO[1]] = 1.0 - float(self.phi.mean())
         r += c.receptor_noise * self._rng.standard_normal(N_AFFERENT)
         r = np.minimum(np.maximum(r, _LO), 2.0)
+        r[list(VISION)] = self.eyes.sense(contact.get("radiance"), dt)
         self.aff = r
         return r
