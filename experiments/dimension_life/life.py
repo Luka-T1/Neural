@@ -143,3 +143,18 @@ def run_life(cond="full", world="rov", dims=3, genome_seed=0, duration_s=120.0, 
             res["pops"] = {k: [v.start, v.stop] for k, v in ctl.populations().items()}
             res["N"] = ctl.N
     return res
+
+
+def _frame(w, soma, ctl, u, aff, spk_acc):
+    p = w.probe()
+    f = {"t": round(p["t"], 1), "P": np.round(p["P"], 3).tolist(), "level": p["level"],
+         "u": np.round(u, 3).tolist(), "aff": np.round(aff, 2).tolist(),
+         "loads": np.round(soma.loads, 3).tolist(), "energy": round(soma.energy, 4)}
+    if isinstance(ctl, Brain):
+        st = ctl.state()
+        f.update({"da": round(st["da"], 3), "lp": round(st["lp"], 3), "sur": round(st["surprise"], 2),
+                  "sp": round(st["sleep_pressure"], 3), "sl": int(st["asleep"]),
+                  "tw": int(np.argmax(st["twitch"])) if st["twitch"].any() else -1,
+                  "err": np.round(ctl.pred_err, 2).tolist(),
+                  "spk": np.flatnonzero(spk_acc).tolist()})
+    return f
