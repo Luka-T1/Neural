@@ -19,6 +19,11 @@ Reljef: duž svake skrivene ose j = 1..D-1 tlo ima rov (ravno dno širine 2w, ko
 pa ravan plato). Osa 0 je linija u kojoj se organizam rađa. Sve je ograničeno zidovima kutije.
 Svet ne daje miris, svetlo, nagradu ni skrivenu silu. Organizam dobija samo ono što telo oseti.
 Koordinate, rov i bekstvo vidi samo posmatrač preko probe().
+
+Kontrolni svetovi (provera da nema skrivenog znanja, docs/reasoning.md):
+- "prazan": isti broj osa, ali bez rova; nema skrivene strukture koju bi trebalo otkriti.
+- "lazni": bez rova, ali tlo se sporo i nasumično naginje u skrivenim osama (kao brod ili tlo koje se sleže),
+  nezavisno od položaja i od pokreta. Ostatak postoji, ali nije pravac u prostoru: ispravan zaključak je „šum“.
 """
 from __future__ import annotations
 
@@ -72,6 +77,8 @@ PRESETS = {
     "rov": WorldSpec(),
     "ravan": WorldSpec(dims=2, trench=False),
     "linija": WorldSpec(dims=1, trench=False),
+    "prazan": WorldSpec(trench=False),
+    "lazni": WorldSpec(trench=False, drift_tilt=0.12),
 }
 
 
