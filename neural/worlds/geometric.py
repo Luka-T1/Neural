@@ -241,3 +241,25 @@ class GeometricWorld:
             "oto_vert": 1.0 - k,
             "yaw_rad_s": self._yaw, "roll_rad_s": self._roll,
         }
+
+    # ------------------------------------------------------- samo posmatrač
+    def _observe_escape(self, dt_ms):
+        s = self.spec
+        edge = s.trench_half_width_m + self._run
+        self.max_reach = np.maximum(self.max_reach, np.abs(self.P).min(0))
+        if not s.trench:
+            return
+        out = np.all(np.abs(self.P) >= edge, axis=0)
+        self._hold = np.where(out, self._hold + dt_ms, 0.0)
+        for j in range(1, s.dims):
+            if self.opened_ms[j] is None and self._hold[j] >= s.escape_hold_ms:
+                self.opened_ms[j] = self.t
+
+    def edges(self):
+        return [self.spec.trench_half_width_m + float(r) for r in self._run]
+
+    def probe(self) -> dict:
+        lvl = 1 + sum(1 for t in self.opened_ms[1:] if t is not None)
+        return {"P": self.P.copy(), "t": self.t, "opened_ms": list(self.opened_ms),
+                "level": lvl, "b1": self.b1.copy(), "e": self.e.copy(),
+                "max_reach": self.max_reach.copy()}
