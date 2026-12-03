@@ -95,3 +95,54 @@ class Soma:
         self.loads = np.full(3, 1.0 / 3.0)
         self.tension = np.zeros(N_MUSCLE)
         self.aff = np.zeros(N_AFFERENT)
+
+    # ---------------------------------------------------------- motorika
+    def drive(self, u, geom: dict, dt: float) -> dict:
+        c = self.cfg
+        u = np.asarray(u, float)
+        u = np.where(u > 1.0, 1.0, np.where(u > 0.0, u, 0.0))
+        self.a += dt / c.tau_act_ms * (u - self.a)
+        self.phi += dt * (-self.a * self.phi / c.tau_fatigue_ms + (1.0 - self.phi) / c.tau_recover_ms)
+        dts = dt * 1e-3
+        refill = min(c.fat_to_glycogen_W, (c.glycogen_J - self.glycogen) / dts + c.muscle_full_W * float(self.a.sum()))
+        refill = max(0.0, min(refill, self.fat / dts))
+        self.fat -= (refill + c.basal_W) * dts
+        self.glycogen = float(np.clip(self.glycogen + (refill - c.muscle_full_W * float(self.a.sum())) * dts, 0.0, c.glycogen_J))
+        self.energy = self.glycogen / c.glycogen_J
+        ae = self.a * self.phi * (0.3 + 0.7 * self.energy)
+        diff = ae[0::2] - ae[1::2]
+        co = ae[0::2] + ae[1::2]
+        k = c.k0_N_m + c.k1_N_m * co
+        L0 = c.length_m
+        # par 0: dužina trupa
+        F_ax = k[0] * (L0 * (1.0 + c.axial_range * diff[0]) - geom["L"])
+        # parovi 1 i 2: prenos težine napred/nazad i luk leđa
+        self.lam += dt / c.tau_shift_ms * (c.shift_range * diff[1] - self.lam)
+        self.nu += dt / c.tau_shift_ms * (c.shift_range * diff[2] - self.nu)
+        nm = float(np.clip((1.0 + 2.0 * self.nu) / 3.0, 0.02, 0.9))
+        N = np.array([(1.0 - nm) * (1.0 + self.lam) / 2.0, nm, (1.0 - nm) * (1.0 - self.lam) / 2.0])
+        N = np.maximum(N, 0.02)
+        self.loads = N / N.sum()
+        # par 3: bočno savijanje (ako prostor nema bočni pravac, sila nema gde da deluje)
+        F_bend = k[3] * (c.lateral_range_m * diff[3] - geom["d"]) if geom["has_side"] else 0.0
+        # par 4: rotacija trupa; okreće bočni pravac samo kad je glava rasterećena
+        th_new = self.theta + dt / c.tau_shift_ms * (diff[4] - self.theta)
+        dphi = (th_new - self.theta) * float(np.clip(1.0 - 3.0 * self.loads[0], 0.0, 1.0))
+        self.theta = th_new
+        # stvarni položaji zglobova -> dužine mišića
+        q = np.array([
+            (geom["L"] / L0 - 1.0) / c.axial_range,
+            self.lam / c.shift_range,
+            self.nu / c.shift_range,
+            geom["d"] / c.lateral_range_m,
+            self.theta,
+        ])
+        self.q = q
+        self._len_prev = self.length
+        L = np.empty(N_MUSCLE)
+        L[0::2] = 1.0 - c.muscle_lever * q
+        L[1::2] = 1.0 + c.muscle_lever * q
+        self.length = L
+        self.tension = ae + 2.0 * np.maximum(L - 1.0, 0.0)
+        return {"F_ax": float(F_ax), "F_bend": float(F_bend), "k_res": c.k_residual_N_m, "c_tissue": c.c_tissue_Ns_m,
+                "loads": self.loads.copy(), "dphi": float(dphi)}
