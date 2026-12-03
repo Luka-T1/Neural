@@ -112,3 +112,31 @@ class Life:
         done = [w for w in self.pending_windows if w[2] <= 0]
         self.pending_windows = [w for w in self.pending_windows if w[2] > 0]
         return done
+
+
+def _window_json(life, name, frames):
+    r = {"meta": dict(life.meta), "frames": frames, "learn": []}
+    w = life.world
+    m = r["meta"]
+    m.update({"genome": life.meta["genome_seed"], "duration_s": len(frames) * life.meta["sample_ms"] / 1000.0,
+              "edges": w.edges(), "half_box": w.spec.half_box_m, "w": w.spec.trench_half_width_m,
+              "trench": w.spec.trench, "opened_ms": [None] * w.spec.dims, "level": life.level, "window": name})
+    if frames:
+        t0 = frames[0]["t"]
+        m["t0_ms"] = t0
+        op = life.world.probe()["opened_ms"]
+        m["opened_ms"] = [None if t is None or t < t0 else t - t0 for t in op]
+        for f in frames:
+            f["t"] = round(f["t"] - t0, 1)
+    if isinstance(life.ctl, Brain):
+        from neural.organism.anatomy import AFFERENTS, MUSCLES, GROUPS
+        m.update({"N": life.ctl.N, "pops": {k: [v.start, v.stop] for k, v in life.ctl.populations().items()},
+                  "afferents": list(AFFERENTS), "muscles": list(MUSCLES),
+                  "groups": {k: list(v) for k, v in GROUPS.items()}})
+        r["learn"] = [{"t": 0.0, "M": np.round(life.ctl.dep_M, 5).tolist(), "C": np.round(life.ctl.dep_C, 4).tolist(),
+                       "cb": round(float(np.linalg.norm(life.ctl.cb_W)), 4), "ei": round(life.ctl.ei_balance(), 4)}]
+    else:
+        from neural.organism.anatomy import AFFERENTS, MUSCLES, GROUPS
+        m.update({"N": 0, "pops": {}, "afferents": list(AFFERENTS), "muscles": list(MUSCLES),
+                  "groups": {k: list(v) for k, v in GROUPS.items()}})
+    return r
