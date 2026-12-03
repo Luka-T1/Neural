@@ -286,6 +286,8 @@ class GeometricWorld:
         for j in range(1, s.dims):
             if self.opened_ms[j] is None and self._hold[j] >= s.escape_hold_ms:
                 self.opened_ms[j] = self.t
+                if self.light is not None:     # osvojena osa: svet i vid dobijaju taj pravac
+                    self.light.conquer(j, self.t)
 
     def height(self) -> float:
         """Visina tela iznad dna rova (m), srednja za tri tačke oslonca; samo posmatrač."""
