@@ -233,3 +233,30 @@ class LightWorld:
         return float(np.clip((t_ms - self.t_open[axis]) / self.mature_ms, 0.0, 1.0))
 
     # ------------------------------------------------------------- receptori na telu
+    def receptor_rays(self, P, frame, eyes, t_ms, rng):
+        """Tačke i pravci receptora. Pravci su u telu (osnova iz trupa, bočnog pravca i uvrtanja, svedena na
+        osvojeni prostor); nova osa „sazreva“ postepeno posle osvajanja."""
+        m = self.mask
+        B = []
+        for v in list(frame) + [np.eye(self.D)[a] for a in self.conq]:
+            w = v * m
+            for u in B:
+                w = w - (w @ u) * u
+            if float(w @ w) > 1e-6:
+                B.append(_unit(w))
+            if len(B) == self.k:
+                break
+        B = np.array(B)
+        mat = np.array([1.0] + [self.maturity(a, t_ms) for a in self.conq[1:]])[: len(B)]
+        raw = eyes["raw"]
+        origins = P[np.asarray(eyes["point"])]
+        nj = 1 if self.k == 1 else 3
+        dirs = np.zeros((len(raw), nj, self.D))
+        for r in range(len(raw)):
+            c = raw[r, : len(B)] * mat
+            if abs(c[0]) < 1e-9:
+                c[0] = 1e-3
+            for j in range(nj):
+                cj = c + (0.0 if j == 0 else 0.25) * rng.standard_normal(len(c)) * (mat > 0)
+                dirs[r, j] = _unit(cj @ B)
+        return origins, dirs
