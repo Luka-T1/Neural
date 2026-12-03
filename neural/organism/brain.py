@@ -289,3 +289,95 @@ class Brain:
                 Wi[anta, j] += c.w_ia_reciprocal
             for j in (ib, ib + 1):            # on-neuroni tetive Ib
                 Wi[pool, j] += c.w_ib_autogenic
+
+    # ------------------------------------------------------------ stanje
+    def _init_dynamic(self):
+        c, N = self.cfg, self.N
+        self.V = self._V0.copy()
+        self._ref = np.zeros(N)
+        self._wad = np.zeros(N)
+        self.ge = np.zeros(N)
+        self.gi = np.zeros(N)
+        self._rate = np.zeros(N_MUSCLE)
+        self.u = np.zeros(N_MUSCLE)
+        self._r_est = np.zeros(N)
+        self.last_spikes = np.zeros(N, bool)
+        self._k = 0
+        self._noise = None
+        self._noise_i = 1 << 30
+        # DA-STDP
+        self._elig = {k: np.zeros_like(b[3]) for k, b in self._blocks.items()}
+        self._x = np.zeros(N)             # presinaptički trag (sve ćelije)
+        self._acc_plast = 0.0
+        # iSTDP
+        self._xi = np.zeros(N)
+        # dopamin
+        self.da_phasic = 0.0
+        self.novelty = 0.0
+        self.lp = 0.0
+        self._mu = None
+        self._var = np.full(N_AFFERENT, c.novelty_eps ** 2)
+        self._nbar = 0.0
+        # mali mozak
+        self._cb_in = np.zeros(N_AFFERENT)
+        self._cb_hist = []
+        self._cb_acc = 0.0
+        self.pred = np.zeros(N_AFFERENT)
+        self.pred_err = np.zeros(N_AFFERENT)
+        self._e2f = np.zeros(N_AFFERENT)
+        self._e2s = np.zeros(N_AFFERENT)
+        self.surprise = 0.0
+        # san
+        self.sleep_pressure = 0.2
+        self.asleep = False
+        # trzaji
+        self._tw_pool = -1
+        self._tw_left = 0.0
+        self.twitch = np.zeros(N_MUSCLE)
+        # DEP
+        self._dep_acc = 0.0
+        self._dep_mu = None
+        self._dep_var = np.ones(N_AFFERENT)
+        self._dep_xprev = np.zeros(N_AFFERENT)
+        self._dep_yprev = np.zeros(N_MUSCLE)
+        self._dep_hist = []
+        self.dep_h = np.zeros(N_MUSCLE)
+        self.dep_y = np.zeros(N_MUSCLE)
+        # apstrakcija
+        ne_ = len(EXTERO)
+        self._abs_acc = 0.0
+        self._abs_eval = 0.0
+        self._abs_prev = None
+        self._abs_pprev = None
+        self.C_exp = np.zeros((ne_, ne_))
+        self.C_res = np.zeros((ne_, ne_))
+        self.dims_self = 0.0
+        self.anomalies = 0
+        self.anomaly_dirs = np.zeros((0, ne_))
+        self._anom_persist = np.zeros(ne_)
+        self.res_spectrum = np.zeros(ne_)
+        # brbljanje
+        self.goal = np.zeros(ne_)
+        self.goal_kind = "nema"
+        self._goal_t = 1e18
+        self._goal_x0 = np.zeros(ne_)
+        self.goal_prog = 0.0
+        self._goal_prev = 0.0
+        self._r_bar = 0.0
+        self.da_goal = 0.0
+        self._pxi = np.zeros(N_MUSCLE)
+        self.P_pol = np.zeros((N_MUSCLE, 2 * ne_ + 1))
+        self._z = np.zeros(2 * ne_ + 1)
+        self._mem = []
+
+    def _consts(self, dt):
+        c = self.cfg
+        self._dt = dt
+        self._noise_k = math.sqrt(0.1 / dt)
+        self._d_ampa = math.exp(-dt / c.tau_ampa_ms)
+        self._d_gaba = math.exp(-dt / c.tau_gaba_ms)
+        self._d_w = np.exp(-dt / self._tau_w)
+        self._d_rate = math.exp(-dt / c.tau_rate_ms)
+        self._d_est = math.exp(-dt / c.tau_rate_est_ms)
+        self._d_stdp = math.exp(-dt / c.tau_stdp_ms)
+        self._d_cbin = math.exp(-dt / c.cb_tau_in_ms)
