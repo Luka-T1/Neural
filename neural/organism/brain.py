@@ -569,3 +569,47 @@ class Brain:
             self.sleep_pressure += dt / c.sleep_tau_wake_ms * (1.0 - self.sleep_pressure)
             if self.sleep_pressure > c.sleep_on:
                 self.asleep = True
+
+    def _plasticity(self, spk, dt):
+        c = self.cfg
+        self._x *= self._d_stdp
+        idx = np.flatnonzero(spk)
+        for key, (pr, po, mk, w) in self._blocks.items():
+            el = self._elig[key]
+            post = idx[(idx >= po.start) & (idx < po.stop)] - po.start
+            pre = idx[(idx >= pr.start) & (idx < pr.stop)] - pr.start
+            if post.size:
+                el[post] += c.A_plus * self._x[pr][None, :] * mk[post]
+            if pre.size:
+                el[:, pre] -= c.A_minus * self._x[po][:, None] * mk[:, pre]
+        self._x[idx] += 1.0
+        if "istdp" in self.components:
+            e_, i_ = self.sl_e, self.sl_i
+            self._xi *= self._d_stdp
+            alpha = 2.0 * c.istdp_rho0_Hz * c.tau_stdp_ms * 1e-3
+            pi = idx[(idx >= i_.start) & (idx < i_.stop)] - i_.start
+            pe = idx[(idx >= e_.start) & (idx < e_.stop)] - e_.start
+            mk = self._masks["inh_exc"]
+            if pi.size or pe.size:
+                if pi.size:
+                    self._w_ie[:, pi] += c.eta_i * (self._xi[e_][:, None] - alpha) * mk[:, pi]
+                if pe.size:
+                    self._w_ie[pe] += c.eta_i * self._xi[i_][None, :] * mk[pe]
+                np.clip(self._w_ie, 0.0, self._w_ie_max, out=self._w_ie)
+            self._xi[idx] += 1.0
+        self._acc_plast += dt
+        if self._acc_plast >= c.plast_every_ms:
+            T = self._acc_plast
+            self._acc_plast = 0.0
+            dec = math.exp(-T / c.tau_c_ms)
+            d = (c.da_tonic + self.da_phasic) if self.dopamine else 0.0
+            for key, (pr, po, mk, w) in self._blocks.items():
+                el = self._elig[key]
+                el *= dec
+                if d > 0:
+                    w += c.eta * d * T * el * self._wmax / 10.0
+                    np.clip(w, 0.0, self._wmax, out=w)
+                    w *= mk
+                    self._WeT[pr, po] = w.T
+            if "istdp" in self.components:
+                self._WiT[self.sl_i, self.sl_e] = self._w_ie.T
