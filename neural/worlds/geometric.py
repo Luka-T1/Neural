@@ -241,9 +241,9 @@ class GeometricWorld:
         self.b1, self.c = b1n, cn
         self.t += dt_ms
         self._observe_escape(dt_ms)
-        return self._contact(N, W)
+        return self._contact(N, W, dt_ms)
 
-    def _contact(self, N, W) -> dict:
+    def _contact(self, N, W, dt_ms=1.0) -> dict:
         """Ono što telo može da oseti, u sopstvenim koordinatama tela (SI)."""
         e, b1 = self.e, self.b1
         g = self._grad_h(self.P[0])
@@ -251,7 +251,16 @@ class GeometricWorld:
         k = 1.0 / math.sqrt(1.0 + gn * gn)
         Wf = self._wall
         a = self._acc
+        rad = None
+        if self.light is not None and self._eyes is not None:
+            self._render_acc += dt_ms
+            if self._render_acc >= self.light.render_every:
+                self._render_acc = 0.0
+                o, d = self.light.receptor_rays(self.P, (self.e, self.b1, self.c), self._eyes, self.t, self._rng)
+                self._radiance = self.light.render(o, d)
+            rad = self._radiance
         return {
+            "radiance": rad,
             "slip_m_s": np.sqrt((self.V * self.V).sum(1)),
             "normal_N": N,
             "weight_N": W,
