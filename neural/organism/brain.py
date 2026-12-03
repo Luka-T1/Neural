@@ -42,7 +42,7 @@ from dataclasses import dataclass, asdict, field
 
 import numpy as np
 
-from neural.organism.anatomy import N_AFFERENT, N_MUSCLE, IA, IB, SKIN, VESTIBULAR, antagonist
+from neural.organism.anatomy import N_AFFERENT, N_MUSCLE, IA, IB, SKIN, VESTIBULAR, VISION, antagonist
 from neural.organism.predictive import PredictiveModel
 
 def _seq(entropy):
@@ -52,7 +52,7 @@ def _seq(entropy):
 
 COMPONENTS = ("reflexes", "twitches", "dep", "istdp", "cerebellum", "predictive", "curiosity", "sleep",
               "abstraction", "babbling", "memory")
-EXTERO = SKIN + VESTIBULAR      # kanali kroz koje se oseća ono što nije samo sopstveni mišić
+EXTERO = SKIN + VESTIBULAR + VISION   # kanali kroz koje se oseća ono što nije samo sopstveni mišić
 PER_AFF = 5          # po kanalu: on, on, off, greška+, greška-
 _SIGNED_HINT = None  # mozak ne zna koji su kanali sa znakom; on/off par to pokriva
 
@@ -286,7 +286,7 @@ class Brain:
             # poseban tok genoma: dodavanje komponente ne menja ostatak anatomije
             self.wm = PredictiveModel(N_AFFERENT, N_MUSCLE, np.random.default_rng([self.genome_seed, 7]),
                                  n_res=c.wm_n_res, n_heads=c.wm_heads, step_ms=c.wm_step_ms,
-                                 eval_channels=EXTERO)
+                                 eval_channels=SKIN + VESTIBULAR)   # ocena na dodiru i ravnoteži (isto sa vidom i bez)
         self._wm_acc = 0.0
 
     def _spinal(self, We, Wi):
