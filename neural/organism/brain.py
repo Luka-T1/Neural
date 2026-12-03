@@ -434,3 +434,44 @@ class Brain:
         tot = float(self._e2s.sum()) + 1e-6
         self.lp = float(np.maximum(self._e2s - self._e2f, 0.0).sum()) / tot
         self.surprise = float(e2.sum()) / tot
+
+    def _twitch_step(self, dt):
+        c = self.cfg
+        self.twitch[:] = 0.0
+        if "sleep" in self.components:
+            rate = c.twitch_rate_sleep_Hz if self.asleep else c.twitch_rate_wake_Hz
+        else:
+            rate = c.twitch_rate_Hz
+        if self._tw_left > 0.0:
+            self._tw_left -= dt
+            self.twitch[self._tw_pool] = c.twitch_nA
+        elif self._rng.random() < rate * dt * 1e-3:
+            self._tw_pool = int(self._rng.integers(N_MUSCLE))
+            self._tw_left = c.twitch_dur_ms
+            self.twitch[self._tw_pool] = c.twitch_nA
+
+    def _dep_step(self, s, dt_u):
+        c = self.cfg
+        if self._dep_mu is None:
+            self._dep_mu = s.copy()
+        a = dt_u / c.dep_tau_stat_ms
+        d = s - self._dep_mu
+        self._dep_mu += a * d
+        self._dep_var += a * (d * d - self._dep_var)
+        x = d / (np.sqrt(self._dep_var) + c.novelty_eps)
+        y = self._rate / c.r_max_Hz
+        xd = x - self._dep_xprev
+        yd = y - self._dep_yprev
+        self._dep_xprev, self._dep_yprev = x, y
+        self._dep_hist.append(xd)
+        lag = max(1, int(round(c.dep_delay_ms / c.dep_update_ms)))
+        if len(self._dep_hist) > lag + 1:
+            self._dep_hist.pop(0)
+        if self.plasticity:
+            self.dep_M += c.dep_lr_M * np.outer(yd - self.dep_M @ xd, xd)
+            if len(self._dep_hist) > lag:
+                C = self.dep_C + dt_u / c.dep_tau_ms * (np.outer(self.dep_M @ xd, self._dep_hist[0]) - self.dep_C)
+                nC = float(np.linalg.norm(C))
+                self.dep_C = c.dep_kappa * C / nC if nC > 0 else C
+        self.dep_h += dt_u / c.dep_tau_h_ms * (-self.dep_y)
+        self.dep_y = np.tanh(self.dep_C @ x + self.dep_h)
