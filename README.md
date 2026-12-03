@@ -1,92 +1,85 @@
 # NEUral
 
-Simulacioni motor za spajkujuće neuralne modele organizma sa telom u N-D okruženju i eksperimentima
-o bekstvu iz dimenzije (`dimension_escape`). Projekat je istraživački: rezultati su kvalitativni, a status
-svake tvrdnje je u `VALIDATION.md` i `docs/traceability.md`.
+A simulation engine for spiking neural models of an organism with a body in an N-dimensional environment, with
+experiments on escaping into a hidden dimension (`dimension_escape`). This is a research project and its results are qualitative.
 
-## Instalacija
+## Installation
 
 ```bash
 pip install -e .
 ```
 
-Opcione zavisnosti iz `pyproject.toml`:
-- `pip install -e .[dev]`: pytest za testove;
-- `pip install -e .[yaml]`: PyYAML za čitanje YAML konfiguracije;
-- `pip install -e .[viz]`: matplotlib za crtanje vremenske linije (bez njega crtanje preskače).
+Optional dependencies from `pyproject.toml`:
+- `pip install -e .[dev]`: pytest for the tests;
+- `pip install -e .[yaml]`: PyYAML for reading YAML configuration;
+- `pip install -e .[viz]`: matplotlib for plotting the timeline (without it, plotting is skipped).
 
-## Pokretanje
+## Running
 
-Konzolna komanda `neural` (posle instalacije; isto i `python -m neural`):
+The `neural` console command (after installation; `python -m neural` works too):
 
 ```bash
-neural run quick                         # pozicioni preset
-neural run --preset roll --dry-run       # --preset, samo ispiše komandu
-neural list                              # tabela rezultata iz experiments/dimension_escape/results
-neural show experiments/dimension_escape/results/dims2_seeds10 [--json]
+neural run quick                         # positional preset
+neural run --preset roll --dry-run       # --preset, only prints the command
+neural list                              # table of results from experiments/dimension_escape/results
+neural show experiments/dimension_escape/results/<run> [--json]
 ```
 
-Podrazumevani organizam je `naive` (bez urođenog znanja); `--organism innate_cpg` vraća stari CPG organizam,
-a `--components ...` bira ljudske komponente naivnog organizma (`docs/naive_organism.md`).
+The default organism is `naive` (no innate knowledge); `--organism innate_cpg` brings back the old CPG organism, and
+`--components ...` selects the human components of the naive organism.
 
-Presets: `innate` (stari CPG organizam kao kontrola, 2 dims, 10 seedova, 60 s), `quick` (2 dims, 2 seeda, 5 s), `phase1` (2 dims, 10 seedova, 60 s), `dims3` (3 dims, 10 seedova,
-60 s), `roll` (3 dims, `roll_gain` 0.0125) i `phase4` (2 dims, `escape_sign` 1, zid 0.5 mm).
-Preset se zadaje ili poziciono (`neural run <preset>`) ili kao `--preset`; kad se zada oba, izlaz 2.
-Ostali argumenti (`--seeds`, `--dims`, `--condition`, `--duration-ms`, `--dt-ms`, `--roll-gain`, `--workers`,
-`--out`) prosleđuju se harness-u, a poslednja vrednost pobeđuje.
+Presets: `innate` (old CPG organism as a control, 2 dims, 10 seeds, 60 s), `quick` (2 dims, 2 seeds, 5 s), `phase1`
+(2 dims, 10 seeds, 60 s), `dims3` (3 dims, 10 seeds, 60 s), `roll` (3 dims, `roll_gain` 0.0125) and `phase4` (2 dims,
+`escape_sign` 1, 0.5 mm wall). A preset is given either positionally (`neural run <preset>`) or as `--preset`; giving
+both exits with code 2. Other arguments (`--seeds`, `--dims`, `--condition`, `--duration-ms`, `--dt-ms`,
+`--roll-gain`, `--workers`, `--out`) are passed to the harness, and the last value wins.
 
-Harness direktno, sa snimanjem spajkova i vremenske linije:
+The harness directly, with spike and timeline recording:
 
 ```bash
-python -m experiments.dimension_escape --dims 2 --seeds 10 --duration-ms 60000 --out experiments/dimension_escape/results/moj --record
-python -m experiments.dimension_escape.timeline experiments/dimension_escape/results/moj
+python -m experiments.dimension_escape --dims 2 --seeds 10 --duration-ms 60000 --out experiments/dimension_escape/results/mine --record
+python -m experiments.dimension_escape.timeline experiments/dimension_escape/results/mine
 ```
 
-Izlazni kod: 0 za uspeh, 2 za loše argumente ili nepostojeći direktorijum ili izveštaj. Pri `roll_gain=0`
-report.json nema ključ `roll`. Bez `--record` report.json nema ključ `recording_dir`.
+Exit code: 0 on success, 2 for bad arguments or a missing directory or report. With `roll_gain=0`, report.json has no
+`roll` key. Without `--record`, report.json has no `recording_dir` key.
 
-## Struktura
+Run outputs (`runs/`, `experiments/*/results/`) stay local and are not tracked in git.
 
-- `neural/core`: stanje, integratori (RK4, exp-Euler), raspoređivač događaja, registar mehanizama, konfiguracija, seme.
-- `neural/mechanisms`: HH neuron, sinapse, STDP, DA-STDP, homeostaza, CPG (Matsuoka).
-- `neural/organism`: `NaiveOrganism` (podrazumevan; bez urođenog motornog znanja, ljudske komponente se dodaju
-  jedna po jedna, vidi `docs/naive_organism.md`) i stari `Organism` (LIF, E/I 80/20, half-center CPG), sada samo
-  kontrola `--organism innate_cpg`.
-- `neural/body`: telo (senzorno-motorni interfejs, motorni neuroni sa šumom skaliranim sa dt).
-- `neural/environment`: N-D okruženje (`ChannelWorld`), roll (`roll_gain`, samo dims=3), jednostrani zid (`escape_sign`).
-- `neural/cli`: konzolna aplikacija `neural`.
-- `experiments/`: harness `dimension_escape` (izveštaji, snimanje, vremenska linija, statistika) i interfejs
-  eksperimenta `experiments/dimension_escape/viewer` (`python -m experiments.dimension_escape.viewer`).
-- `src/neural`: ćelijski i sistemski modeli.
-- `docs/`: specifikacije (`docs/specs`), bibliografija (`docs/bibliography.md`), plan Dela 2 (`docs/plan_deo2.md`),
-  poređenje sa bebama (`docs/infant_comparison.md`), sledljivost (`docs/traceability.md`).
-- `tests/`: testovi po komponentama; `tests/contract` sadrži ugovorne testove (specifikacije, bibliografija,
-  dokumentacija, izolacija).
-- `VALIDATION.md`: status svake tvrdnje (implementirano, testirano, validirano).
+## Structure
 
-## Šta je validirano, a šta nije
+- `neural/core`: state, integrators (RK4, exp-Euler), event scheduler, mechanism registry, configuration, seeding.
+- `neural/mechanisms`: HH neuron, synapses, STDP, DA-STDP, homeostasis, CPG (Matsuoka).
+- `neural/organism`: `NaiveOrganism` (default; no innate motor knowledge, human components are added one by one)
+  and the old `Organism` (LIF, E/I 80/20, half-center CPG), now only the `--organism innate_cpg` control.
+- `neural/body`: body (sensorimotor interface, motor neurons with dt-scaled noise).
+- `neural/environment`: N-D environment (`ChannelWorld`), roll (`roll_gain`, dims=3 only), one-sided wall
+  (`escape_sign`).
+- `neural/cli`: the `neural` console application.
+- `experiments/`: `dimension_escape` harness (reports, recording, timeline, statistics).
+- `src/neural`: cellular and systems models.
+- `tests/`: tests per component; `tests/contract` holds contract tests (isolation, protocols, determinism).
 
-Validirano je samo to da organizam sa CPG-om beži bolje od nasumičnog motora (`random_motor`) u 2D
-(stopa 1.00 naspram 0.20, 10 seedova; `VALIDATION.md`).
+## What is validated and what is not
 
-Nije validirano:
-- DA učenje (doprinos bekstvu): frozen i no_da beže jednako kao full;
-- dims3 (dims=3, samo 3 seeda, nedovoljna snaga);
-- roll (`roll_gain`) i jednostrani zid (`escape_sign`): implementirani, bez eksperimenta na više seedova;
-- poređenje sa bebama (`docs/infant_comparison.md`): kvalitativno, bez podataka.
+Only one thing is validated: the organism with a CPG escapes better than a random motor (`random_motor`) in 2D
+(rate 1.00 versus 0.20, 10 seeds).
 
-## Poznata ograničenja
+Not validated:
+- DA learning (contribution to escape): frozen and no_da escape as often as full;
+- dims3 (dims=3, only 3 seeds, not enough power);
+- roll (`roll_gain`) and the one-sided wall (`escape_sign`): implemented, no multi-seed experiment;
+- comparison with infants: qualitative, no data.
 
-- Motorni šum tela je skaliran sa dt (`noise_scale` u `neural/body/motor.py`), ali rezultati u `VALIDATION.md`
-  nisu ponovo izračunati.
-- Mali organizam (205 neurona) nije model ljudskog mozga; poređenja su kvalitativna.
-- Izvori: većina DOI-ja je needs-verify (vidi `docs/bibliography.md`); samo tri su proverena kroz Crossref.
-- Rerun posle popravki faze 4 nije urađen: `dims2_seeds10` je iz e66e958, pre popravki organizma.
+## Known limitations
 
-## Testovi
+- Body motor noise is scaled with dt (`noise_scale` in `neural/body/motor.py`), but earlier results were not recomputed.
+- The small organism (205 neurons) is not a model of the human brain; comparisons are qualitative.
+
+## Tests
 
 ```bash
-python -m pytest -q                      # ceo skup
-python -m pytest -q tests/cli            # konzola
-python -m pytest -q tests/contract       # ugovori (specifikacije, bibliografija, dokumentacija)
+python -m pytest -q                      # full suite
+python -m pytest -q tests/cli            # console
+python -m pytest -q tests/contract       # contracts
 ```
