@@ -268,6 +268,12 @@ class GeometricWorld:
             if self.opened_ms[j] is None and self._hold[j] >= s.escape_hold_ms:
                 self.opened_ms[j] = self.t
 
+    def height(self) -> float:
+        """Visina tela iznad dna rova (m), srednja za tri tačke oslonca; samo posmatrač."""
+        s = self.spec
+        a = np.clip(np.abs(self.P) - s.trench_half_width_m, 0.0, self._run)
+        return float((a * self._slope).sum(1).mean())
+
     def edges(self):
         return [self.spec.trench_half_width_m + float(r) for r in self._run]
 
