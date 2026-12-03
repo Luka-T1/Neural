@@ -676,8 +676,8 @@ class Brain:
             self._replay(dt)
         if not self.dopamine or self.asleep:
             self.da_phasic = 0.0
-        elif "curiosity" in comps and "cerebellum" in comps:
-            self.da_phasic = min(c.lp_gain * self.lp + self.da_goal, c.da_cap)
+        elif "curiosity" in comps and ("cerebellum" in comps or self.wm is not None):
+            self.da_phasic = min(c.lp_gain * self._lp_used() + self.da_goal, c.da_cap)
         else:
             self.da_phasic = min(self._novelty(s) + self.da_goal, c.da_cap)
         # ulaz
