@@ -398,3 +398,39 @@ class Brain:
                 "goal_prog": self.goal_prog, "da_goal": self.da_goal, "pol_norm": float(np.linalg.norm(self.P_pol)),
                 "surprise": self.surprise, "sleep_pressure": self.sleep_pressure,
                 "asleep": self.asleep, "twitch": self.twitch.copy()}
+
+    # ------------------------------------------------------------ delovi
+    def _novelty(self, s):
+        c = self.cfg
+        if self._mu is None:
+            self._mu = s.copy()
+        a_stat = self._dt / c.tau_stat_ms
+        d = s - self._mu
+        n = float((np.abs(d) / (np.sqrt(self._var) + c.novelty_eps)).mean())
+        self._mu += a_stat * d
+        self._var += a_stat * (d * d - self._var)
+        ph = c.da_gain * max(0.0, n - self._nbar)
+        self._nbar += self._dt / c.tau_habit_ms * (n - self._nbar)
+        self.novelty = n
+        return min(ph, c.da_cap)
+
+    def _cerebellum(self, dt_u):
+        """Model unapred: f(t - delay) -> osećaj(t). LMS kao paralelna vlakna/penjuća vlakna."""
+        c = self.cfg
+        f = np.concatenate([self._cb_in, self._rate / c.r_max_Hz, [1.0]])
+        self._cb_hist.append(f)
+        lag = max(1, int(round(c.cb_delay_ms / c.cb_every_ms)))
+        if len(self._cb_hist) <= lag:
+            return
+        f_old = self._cb_hist.pop(0)
+        self.pred = self.cb_W @ f_old
+        e = self._cb_in - self.pred
+        self.pred_err = e
+        if self.plasticity:
+            self.cb_W += c.cb_lr * np.outer(e, f_old) / (1.0 + float(f_old @ f_old))
+        e2 = e * e
+        self._e2f += dt_u / c.lp_tau_fast_ms * (e2 - self._e2f)
+        self._e2s += dt_u / c.lp_tau_slow_ms * (e2 - self._e2s)
+        tot = float(self._e2s.sum()) + 1e-6
+        self.lp = float(np.maximum(self._e2s - self._e2f, 0.0).sum()) / tot
+        self.surprise = float(e2.sum()) / tot
