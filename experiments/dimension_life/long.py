@@ -140,3 +140,40 @@ def _window_json(life, name, frames):
         m.update({"N": 0, "pops": {}, "afferents": list(AFFERENTS), "muscles": list(MUSCLES),
                   "groups": {k: list(v) for k, v in GROUPS.items()}})
     return r
+
+
+def live_long(out: Path, hours: float, checkpoint_min: float = 10.0, **kw):
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    st = out / "state.pkl"
+    if st.exists():
+        life = pickle.loads(st.read_bytes())
+    else:
+        life = Life(**kw)
+        (out / "meta.json").write_text(json.dumps(life.meta, indent=1), encoding="utf-8")
+        life.pending_windows.append(["rodjenje", [], int(60000 / life.meta["sample_ms"])])
+    total = int(round(hours * 3600))
+    done = int(round(life.world.t / 1000.0))
+    t_wall = time.time()
+    last_ck = done
+    with open(out / "summary.jsonl", "a", encoding="utf-8") as fs, open(out / "events.jsonl", "a", encoding="utf-8") as fe:
+        while done < total:
+            row, evs = life.run_second()
+            done += 1
+            fs.write(json.dumps(row) + "\n")
+            for e in evs:
+                fe.write(json.dumps(e) + "\n")
+                fe.flush()
+            for name, frames, _ in life.finished_windows():
+                (out / f"window_{name}_{int(life.world.t / 1000)}s.json").write_text(
+                    json.dumps(_window_json(life, name, frames), separators=(",", ":")), encoding="utf-8")
+            if done - last_ck >= checkpoint_min * 60 or done >= total:
+                fs.flush()
+                tmp = out / "state.pkl.tmp"
+                tmp.write_bytes(pickle.dumps(life))
+                os.replace(tmp, st)
+                last_ck = done
+                (out / "progress.json").write_text(json.dumps(
+                    {"sim_s": done, "of_s": total, "level": life.level, "wall_s": round(time.time() - t_wall, 1)}),
+                    encoding="utf-8")
+    return {"out": str(out), "sim_s": done, "level": life.level}
