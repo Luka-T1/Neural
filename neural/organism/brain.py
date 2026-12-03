@@ -507,3 +507,65 @@ class Brain:
         k = int((self._anom_persist > c.abs_persist).sum())
         self.anomalies = k
         self.anomaly_dirs = V[:, ::-1][:, :k].T.copy() if k else np.zeros((0, len(EXTERO)))
+
+    def _babble(self, dt):
+        """Cilj u prostoru osećaja, politika sa perturbacijom čvora, nagrada = napredak ka cilju."""
+        c = self.cfg
+        x = self._cb_in[list(EXTERO)]
+        self._goal_t += dt
+        if self._goal_t >= c.goal_ms:
+            self._goal_t = 0.0
+            ne_ = len(EXTERO)
+            if len(self.anomaly_dirs) and self._rng.random() < c.goal_anomaly_p:
+                d = self.anomaly_dirs[int(self._rng.integers(len(self.anomaly_dirs)))]
+                self.goal_kind = "anomalija"
+            else:
+                d = self._rng.standard_normal(ne_)
+                self.goal_kind = "slučajan"
+            self.goal = d / (np.linalg.norm(d) + 1e-12) * (1 if self._rng.random() < 0.5 else -1)
+            self._goal_x0 = x.copy()
+            self._goal_prev = 0.0
+        prog = float(self.goal @ (x - self._goal_x0))
+        r = (prog - self._goal_prev) * 1000.0 / dt
+        self._goal_prev = prog
+        self.goal_prog = prog
+        self._r_bar += dt / 2000.0 * (r - self._r_bar)
+        adv = r - self._r_bar
+        self.da_goal = c.goal_da_gain * max(0.0, adv) * 1e-3
+        # politika: perturbacija čvora (Ornstein-Uhlenbeck šum na izlaz)
+        a = dt / c.pol_tau_noise_ms
+        self._pxi += -a * self._pxi + math.sqrt(2 * a) * self._rng.standard_normal(N_MUSCLE)
+        z = np.concatenate([x - self._goal_x0, self.goal, [1.0]])
+        self._z = z
+        if self.plasticity and not self.asleep:
+            upd = c.pol_lr * dt * 1e-3 * adv * np.outer(self._pxi, z)
+            self.P_pol += upd
+            if "memory" in self.components and adv > 0:
+                self._mem.append((adv, np.outer(self._pxi, z)))
+                if len(self._mem) > 4 * c.mem_size:
+                    self._mem.sort(key=lambda t: -t[0])
+                    del self._mem[c.mem_size:]
+        n = np.linalg.norm(self.P_pol)
+        if n > 5.0:
+            self.P_pol *= 5.0 / n
+        return c.pol_gain_nA * np.tanh(self.P_pol @ z) + c.pol_noise_nA * self._pxi
+
+    def _replay(self, dt):
+        """San: ponovno puštanje najboljih pokušaja (konsolidacija)."""
+        c = self.cfg
+        if not self._mem or not self.plasticity:
+            return
+        if self._rng.random() < dt / 100.0:
+            adv, g = self._mem[int(self._rng.integers(len(self._mem)))]
+            self.P_pol += c.mem_replay_lr * adv * 1e-3 * g
+
+    def _sleep_step(self, dt):
+        c = self.cfg
+        if self.asleep:
+            self.sleep_pressure -= dt / c.sleep_tau_sleep_ms * self.sleep_pressure
+            if self.sleep_pressure < c.sleep_off or self.surprise > c.arousal_surprise:
+                self.asleep = False
+        else:
+            self.sleep_pressure += dt / c.sleep_tau_wake_ms * (1.0 - self.sleep_pressure)
+            if self.sleep_pressure > c.sleep_on:
+                self.asleep = True
