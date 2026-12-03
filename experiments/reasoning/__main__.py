@@ -60,3 +60,57 @@ def summarize(out: Path):
     md = "# Rezultati: merenje zaključivanja (F0) i model sveta (F1)\n\nMedijane po grupi. Sonde i AUC su na drugoj polovini života.\n\n" + "\n".join(L) + "\n"
     (out / "rezultati.md").write_text(md, encoding="utf-8")
     return md
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="python -m experiments.reasoning")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--brains", nargs="+", default=["v2", "wm"])
+    r.add_argument("--worlds", nargs="+", default=["rov", "prazan"])
+    r.add_argument("--dims", type=int, default=4)
+    r.add_argument("--lives", type=int, nargs="+", default=[0, 1, 2])
+    r.add_argument("--minutes", type=float, default=30.0)
+    r.add_argument("--permute", action="store_true")
+    r.add_argument("--entropy-base", type=int, default=None, help="isti broj = isti izvor slučajnosti po genomu (upareno)")
+    r.add_argument("--workers", type=int, default=4)
+    r.add_argument("--out", default="runs/reasoning")
+    s = sub.add_parser("summary")
+    s.add_argument("--out", default="runs/reasoning")
+    v = sub.add_parser("vision")
+    v.add_argument("--conds", nargs="+", default=["slep", "vid", "vid_bez_informacije"])
+    v.add_argument("--lives", type=int, nargs="+", default=[0, 1, 2])
+    v.add_argument("--minutes", type=float, default=20.0)
+    v.add_argument("--dims", type=int, default=3)
+    v.add_argument("--entropy-base", type=int, default=100)
+    v.add_argument("--workers", type=int, default=4)
+    v.add_argument("--out", default="runs/vision")
+    a = ap.parse_args(argv)
+    out = Path(a.out)
+    if a.cmd == "summary":
+        print(summarize(out))
+        return
+    if a.cmd == "vision":
+        from experiments.reasoning.vision_ab import summarize_vision
+        jobs = [dict(cond=c, genome_seed=g, minutes=a.minutes, dims=a.dims,
+                     entropy=a.entropy_base + g, out_dir=str(out)) for g in a.lives for c in a.conds]
+        with ProcessPoolExecutor(a.workers) as ex:
+            for res in ex.map(_vision_job, jobs):
+                print(res["name"], "gotovo", flush=True)
+        print(summarize_vision(out))
+        return
+    jobs = []
+    for g in a.lives:
+        for wn in a.worlds:
+            for bn in a.brains:
+                ent = None if a.entropy_base is None else a.entropy_base + g
+                jobs.append(dict(brain=bn, world=wn, dims=a.dims, genome_seed=g, minutes=a.minutes,
+                                 permute=a.permute, entropy=ent, out_dir=str(out)))
+    with ProcessPoolExecutor(a.workers) as ex:
+        for res in ex.map(_job, jobs):
+            print(res["name"], "gotovo za", res["wall_s"], "s", flush=True)
+    print(summarize(out))
+
+
+if __name__ == "__main__":
+    main()
