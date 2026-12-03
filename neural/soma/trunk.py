@@ -146,3 +146,34 @@ class Soma:
         self.tension = ae + 2.0 * np.maximum(L - 1.0, 0.0)
         return {"F_ax": float(F_ax), "F_bend": float(F_bend), "k_res": c.k_residual_N_m, "c_tissue": c.c_tissue_Ns_m,
                 "loads": self.loads.copy(), "dphi": float(dphi)}
+
+    # ---------------------------------------------------------- receptori
+    def sense(self, contact: dict, dt: float) -> np.ndarray:
+        c = self.cfg
+        r = np.zeros(N_AFFERENT)
+        L = self.length
+        vel = (L - self._len_prev) / dt * 100.0          # promena dužine po 100 ms
+        n = N_MUSCLE
+        r[0:n] = 0.2 + 3.0 * (L - 1.0) + 2.0 * np.maximum(vel, 0.0) + 0.3 * self.a
+        r[n:2 * n] = 0.2 + 3.0 * (L - 1.0) + 0.2 * self.a
+        r[2 * n:3 * n] = self.tension
+        s0 = SKIN[0]
+        r[s0:s0 + 3] = 3.0 * np.asarray(contact["normal_N"]) / contact["weight_N"]
+        r[s0 + 3:s0 + 6] = np.tanh(np.asarray(contact["slip_m_s"]) / 0.02)
+        side = np.asarray(contact["side_N"])
+        r[s0 + 6:s0 + 12:2] = np.tanh(np.maximum(side, 0.0) / 5.0)
+        r[s0 + 7:s0 + 12:2] = np.tanh(np.maximum(-side, 0.0) / 5.0)
+        r[s0 + 12] = np.tanh(contact["front_N"] / 5.0)
+        r[s0 + 13] = np.tanh(contact["back_N"] / 5.0)
+        v0 = VESTIBULAR[0]
+        r[v0] = 2.0 * contact["oto_fwd"]
+        r[v0 + 1] = 2.0 * contact["oto_side"]
+        r[v0 + 2] = 5.0 * contact["oto_vert"]
+        r[v0 + 3] = 0.5 * contact["yaw_rad_s"]
+        r[v0 + 4] = 0.5 * contact["roll_rad_s"]
+        r[INTERO[0]] = self.energy
+        r[INTERO[1]] = 1.0 - float(self.phi.mean())
+        r += c.receptor_noise * self._rng.standard_normal(N_AFFERENT)
+        r = np.minimum(np.maximum(r, _LO), 2.0)
+        self.aff = r
+        return r
