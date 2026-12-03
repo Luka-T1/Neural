@@ -408,13 +408,20 @@ class Brain:
         return float(self._w_ie[self._masks["inh_exc"] > 0].mean())
 
     def state(self) -> dict:
-        return {"da": self.da_phasic, "lp": self.lp, "novelty": self.novelty,
+        wm = {}
+        if self.wm is not None:
+            g = self.wm.gain_vs_linear()
+            wm = {"wm_mse": self.wm.mse.tolist(), "wm_gain": g, "wm_epi": self.wm.epi.tolist(), "wm_lp": self.wm.lp}
+        return {**wm, "da": self.da_phasic, "lp": self._lp_used(), "novelty": self.novelty,
                 "dims_self": self.dims_self, "anomalies": self.anomalies, "goal_kind": self.goal_kind,
                 "goal_prog": self.goal_prog, "da_goal": self.da_goal, "pol_norm": float(np.linalg.norm(self.P_pol)),
                 "surprise": self.surprise, "sleep_pressure": self.sleep_pressure,
                 "asleep": self.asleep, "twitch": self.twitch.copy()}
 
     # ------------------------------------------------------------ delovi
+    def _lp_used(self):
+        return self.wm.lp if self.wm is not None else self.lp
+
     def _novelty(self, s):
         c = self.cfg
         if self._mu is None:
