@@ -23,7 +23,7 @@ def test_contact_has_no_coordinates():
     w = make_world("rov", dims=4, entropy=1)
     c = w.step(Soma(entropy=1).drive(np.zeros(10), w.geometry(), 1.0), 1.0)
     assert set(c) == {"slip_m_s", "normal_N", "weight_N", "side_N", "front_N", "back_N",
-                      "oto_fwd", "oto_side", "oto_vert", "yaw_rad_s", "roll_rad_s"}
+                      "oto_fwd", "oto_side", "oto_vert", "yaw_rad_s", "roll_rad_s", "radiance"}
     assert set(w.geometry()) == {"L", "d", "L_dot", "has_side", "has_twist"}
 
 
