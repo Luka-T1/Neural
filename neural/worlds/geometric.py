@@ -149,3 +149,95 @@ class GeometricWorld:
         a = np.abs(p) - s.trench_half_width_m
         on_ramp = (a > 0) & (a < self._run)
         return np.where(on_ramp, np.sign(p) * self._slope, 0.0)
+
+    # ----------------------------------------------------------------- korak
+    def step(self, drive: dict, dt_ms: float) -> dict:
+        s, D = self.spec, self.spec.dims
+        dt = dt_ms * 1e-3
+        H, M, T = self.P
+        e, b1 = self.e, self.b1
+        off = M - 0.5 * (H + T)
+        F = np.zeros((3, D))
+        F[0] += drive["F_ax"] * e
+        F[2] -= drive["F_ax"] * e
+        if D >= 2:
+            fb = drive["F_bend"] * b1
+            F[1] += fb
+            F[0] -= 0.5 * fb
+            F[2] -= 0.5 * fb
+        res = off - (off @ b1) * b1 if D >= 2 else off
+        vrel = self.V[1] - 0.5 * (self.V[0] + self.V[2])
+        fr = -drive["k_res"] * res - drive["c_tissue"] * vrel
+        F[1] += fr
+        F[0] -= 0.5 * fr
+        F[2] -= 0.5 * fr
+        # prigušenje tkiva duž trupa (akcija i reakcija)
+        fa = -drive["c_tissue"] * float((self.V[0] - self.V[2]) @ e) * e
+        F[0] += 0.5 * fa
+        F[2] -= 0.5 * fa
+        share = np.asarray(drive["loads"], float)
+        W = self.mass_kg * s.g
+        G = self._grad_h(self.P)
+        gn2 = (G * G).sum(1)
+        N = share * W / np.sqrt(1.0 + gn2)                       # normalne sile (N)
+        F -= (share * W / (1.0 + gn2))[:, None] * G             # gravitacija niz kosinu
+        pen = np.abs(self.P) - s.half_box_m
+        Wf = np.where(pen > 0, -(s.k_wall_N_m * pen + s.c_wall_Ns_m * self.V * np.sign(self.P)) * np.sign(self.P), 0.0)
+        F += Wf
+        self._wall = Wf
+        m = self.mass_kg / 3.0
+        Vt = self.V + dt / m * F                                 # brzina bez trenja
+        sp = np.sqrt((Vt * Vt).sum(1))
+        stick = sp <= s.mu_static * N * dt / m
+        red = np.where(stick, 0.0, np.maximum(0.0, 1.0 - s.mu_kinetic * N * dt / m / np.maximum(sp, 1e-12)))
+        self.V = Vt * red[:, None]
+        self.P = self.P + dt * self.V
+        e_old = e
+        self.e = _unit(self.P[0] - self.P[2])
+        dphi = float(drive.get("dphi", 0.0))
+        b1n, cn = self.b1.copy(), self.c.copy()
+        if D >= 3 and dphi != 0.0:
+            cp, sn = math.cos(dphi), math.sin(dphi)
+            b1n, cn = cp * self.b1 + sn * self.c, -sn * self.b1 + cp * self.c
+        if D >= 2:
+            sq = math.sqrt(dt_ms) * s.rot_diffusion * float(sp.mean() > 1e-4)   # samo dok se telo kreće po tlu
+            if D >= 3 and sq > 0:
+                b1n = b1n + sq * self._rng.standard_normal(D)
+                cn = cn + sq * self._rng.standard_normal(D)
+            b1n -= (b1n @ self.e) * self.e
+            b1n = _unit(b1n)
+            if not np.any(b1n):
+                b1n = self.b1
+        if D >= 3:
+            cn -= (cn @ self.e) * self.e + (cn @ b1n) * b1n
+            cn = _unit(cn)
+        self._yaw = float((self.e - e_old) @ b1n) / dt if D >= 2 else 0.0
+        self._roll = dphi / dt
+        self._acc = (self.V[0] - self._Vh_prev) / dt
+        self._Vh_prev = self.V[0].copy()
+        self.b1, self.c = b1n, cn
+        self.t += dt_ms
+        self._observe_escape(dt_ms)
+        return self._contact(N, W)
+
+    def _contact(self, N, W) -> dict:
+        """Ono što telo može da oseti, u sopstvenim koordinatama tela (SI)."""
+        e, b1 = self.e, self.b1
+        g = self._grad_h(self.P[0])
+        gn = math.sqrt(float(g @ g))
+        k = 1.0 / math.sqrt(1.0 + gn * gn)
+        Wf = self._wall
+        a = self._acc
+        return {
+            "slip_m_s": np.sqrt((self.V * self.V).sum(1)),
+            "normal_N": N,
+            "weight_N": W,
+            "side_N": Wf @ b1 if self.spec.dims >= 2 else np.zeros(3),
+            "front_N": max(0.0, -float(Wf[0] @ e)),
+            "back_N": max(0.0, float(Wf[2] @ e)),
+            # otolit: gravitacija + linearno ubrzanje glave, u ravni tela (u jedinicama g)
+            "oto_fwd": float(g @ e) * k + float(a @ e) / self.spec.g,
+            "oto_side": float(g @ b1) * k + (float(a @ b1) / self.spec.g if self.spec.dims >= 2 else 0.0),
+            "oto_vert": 1.0 - k,
+            "yaw_rad_s": self._yaw, "roll_rad_s": self._roll,
+        }
