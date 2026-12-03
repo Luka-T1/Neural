@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+
+# local run outputs, recordings and viewer exports
+runs/
+experiments/*/results/
+experiments/*/viewer/
+experiments/dimension_life/long/
+*.npz
