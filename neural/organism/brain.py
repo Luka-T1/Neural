@@ -613,3 +613,104 @@ class Brain:
                     self._WeT[pr, po] = w.T
             if "istdp" in self.components:
                 self._WiT[self.sl_i, self.sl_e] = self._w_ie.T
+
+    # ------------------------------------------------------------- korak
+    def step(self, afferent_nA, dt_ms: float = 1.0) -> np.ndarray:
+        c = self.cfg
+        dt = float(dt_ms)
+        if dt != self._dt:
+            self._consts(dt)
+        s = np.asarray(afferent_nA, float)
+        if s.shape != (N_AFFERENT,):
+            raise ValueError(f"očekivano {N_AFFERENT} aferentnih struja, dobijeno {s.shape}")
+        s = np.nan_to_num(s, nan=0.0, posinf=0.0, neginf=0.0)
+        comps = self.components
+        if "sleep" in comps:
+            self._sleep_step(dt)
+        sg = c.sleep_sensory_gain if self.asleep else 1.0
+        # mali mozak i dopamin
+        self._cb_in += (1.0 - self._d_cbin) * (s - self._cb_in)
+        if "cerebellum" in comps:
+            self._cb_acc += dt
+            if self._cb_acc >= c.cb_every_ms:
+                self._cerebellum(self._cb_acc)
+                self._cb_acc = 0.0
+        if "abstraction" in comps and "cerebellum" in comps:
+            self._abs_acc += dt
+            if self._abs_acc >= c.abs_every_ms:
+                self._abstraction(self._abs_acc)
+                self._abs_acc = 0.0
+        pol = None
+        if "babbling" in comps and not self.asleep:
+            pol = self._babble(dt)
+        elif "memory" in comps and self.asleep:
+            self._replay(dt)
+        if not self.dopamine or self.asleep:
+            self.da_phasic = 0.0
+        elif "curiosity" in comps and "cerebellum" in comps:
+            self.da_phasic = min(c.lp_gain * self.lp + self.da_goal, c.da_cap)
+        else:
+            self.da_phasic = min(self._novelty(s) + self.da_goal, c.da_cap)
+        # ulaz
+        if self._noise_i >= 256:
+            self._noise = self._rng.standard_normal((256, self.N)) * (c.noise_nA * self._noise_k)
+            self._noise_i = 0
+        I = self._bias + self._noise[self._noise_i]
+        self._noise_i += 1
+        raw = c.aff_gain_nA * sg * s
+        err = c.err_gain_nA * sg * self.pred_err
+        sens = np.empty((N_AFFERENT, PER_AFF))
+        sens[:, 0] = raw
+        sens[:, 1] = raw
+        sens[:, 2] = -raw
+        sens[:, 3] = err
+        sens[:, 4] = -err
+        I[self.sl_s] += sens.ravel()
+        mot = np.zeros(N_MUSCLE)
+        if "twitches" in comps:
+            self._twitch_step(dt)
+            mot += self.twitch
+        if "dep" in comps:
+            self._dep_acc += dt
+            if self._dep_acc >= c.dep_update_ms:
+                self._dep_step(s, self._dep_acc)
+                self._dep_acc = 0.0
+            mot += c.dep_gain_nA * self.dep_y
+        if pol is not None:
+            mot += pol
+        I[self.sl_m] += np.repeat(mot, c.motor_pool_size)
+        # membrana (eksponencijalni Euler, stabilan i pri dt = 1 ms)
+        gt = c.gL_nS + self.ge + self.gi
+        Vinf = (c.gL_nS * c.E_L + self.ge * c.E_ampa + self.gi * c.E_gaba + 1000.0 * I - self._wad) / gt
+        V = Vinf + (self.V - Vinf) * np.exp(-dt * gt / c.C_pF)
+        ref = self._ref > 0
+        V[ref] = c.V_reset
+        self._ref -= dt
+        spk = V >= (c.V_th + self.theta)
+        V[spk] = c.V_reset
+        self._ref[spk] = c.t_ref_ms
+        self.V = V
+        self._wad = self._wad * self._d_w + self._b * spk
+        self.ge *= self._d_ampa
+        self.gi *= self._d_gaba
+        idx = np.flatnonzero(spk)
+        if idx.size:
+            self.ge += self._WeT[idx].sum(0)
+            self.gi += self._WiT[idx].sum(0)
+        cnt = spk[self.sl_m].reshape(N_MUSCLE, -1).mean(1)
+        self._rate = self._rate * self._d_rate + cnt * (1000.0 / c.tau_rate_ms) * (1.0 - self._d_rate) * c.tau_rate_ms / dt
+        self._r_est = self._r_est * self._d_est + spk * (1000.0 / c.tau_rate_est_ms) * (1.0 - self._d_est) * c.tau_rate_est_ms / dt
+        if self.plasticity:
+            m = self._ip_mask
+            e = (self._r_est[m] - self._ip_target[m]) / self._ip_target[m]
+            self.theta[m] = np.clip(self.theta[m] + dt / c.tau_ip_ms * c.ip_gain_mV * e, c.ip_lo_mV, c.ip_hi_mV)
+            self._plasticity(spk, dt)
+        self.last_spikes = spk
+        self._k += 1
+        gain = c.sleep_motor_gain if self.asleep else 1.0
+        u = np.clip(self._rate / c.r_max_Hz, 0.0, 1.0) * gain
+        if self.asleep and "twitches" in comps:
+            # trzaji u snu prolaze kroz atoniju (REM trzaji)
+            u = np.maximum(u, np.clip(self._rate / c.r_max_Hz, 0.0, 1.0) * (self.twitch > 0))
+        self.u = u
+        return u
