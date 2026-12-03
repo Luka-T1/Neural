@@ -381,3 +381,20 @@ class Brain:
         self._d_est = math.exp(-dt / c.tau_rate_est_ms)
         self._d_stdp = math.exp(-dt / c.tau_stdp_ms)
         self._d_cbin = math.exp(-dt / c.cb_tau_in_ms)
+
+    # ------------------------------------------------- očitavanja (posmatrač)
+    def populations(self) -> dict:
+        return {"sens": self.sl_s, "exc": self.sl_e, "inh": self.sl_i, "motor": self.sl_m}
+
+    def plastic_weights(self) -> np.ndarray:
+        return np.concatenate([b[3][b[2] > 0] for b in self._blocks.values()])
+
+    def ei_balance(self) -> float:
+        return float(self._w_ie[self._masks["inh_exc"] > 0].mean())
+
+    def state(self) -> dict:
+        return {"da": self.da_phasic, "lp": self.lp, "novelty": self.novelty,
+                "dims_self": self.dims_self, "anomalies": self.anomalies, "goal_kind": self.goal_kind,
+                "goal_prog": self.goal_prog, "da_goal": self.da_goal, "pol_norm": float(np.linalg.norm(self.P_pol)),
+                "surprise": self.surprise, "sleep_pressure": self.sleep_pressure,
+                "asleep": self.asleep, "twitch": self.twitch.copy()}
