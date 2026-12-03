@@ -180,3 +180,112 @@ class BrainConfig:
         d = asdict(self)
         d["components"] = list(self.components)
         return d
+
+
+class Brain:
+    kind = "human"
+
+    def __init__(self, config: BrainConfig | None = None, genome_seed: int = 0, entropy=None,
+                 plasticity: bool = True, dopamine: bool = True):
+        self.cfg = c = config or BrainConfig()
+        unknown = set(c.components) - set(COMPONENTS)
+        if unknown:
+            raise ValueError(f"nepoznate komponente: {sorted(unknown)}; dozvoljeno {COMPONENTS}")
+        self.components = tuple(k for k in COMPONENTS if k in c.components)
+        self.plasticity = bool(plasticity)
+        self.dopamine = bool(dopamine)
+        self.genome_seed = int(genome_seed)
+        g = np.random.default_rng(self.genome_seed)          # anatomija
+        ss = _seq(entropy)                  # život
+        self.entropy = int(ss.entropy)
+        self._rng = np.random.default_rng(ss)
+
+        ns, ne, ni, m = N_AFFERENT * PER_AFF, c.n_exc, c.n_inh, c.motor_pool_size
+        self.sl_s = slice(0, ns)
+        self.sl_e = slice(ns, ns + ne)
+        self.sl_i = slice(ns + ne, ns + ne + ni)
+        o = ns + ne + ni
+        self.sl_m = slice(o, o + N_MUSCLE * m)
+        self.N = N = o + N_MUSCLE * m
+
+        def rnd(npost, npre, p):
+            return (g.random((npost, npre)) < p).astype(float)
+
+        We = np.zeros((N, N))
+        Wi = np.zeros((N, N))
+
+        def put(W, post, pre, mask, w):
+            W[post, pre] = mask * w * g.uniform(0.5, 1.5, mask.shape)
+
+        s, e, i_, mo = self.sl_s, self.sl_e, self.sl_i, self.sl_m
+        self._masks = {}
+        self._masks["sens_exc"] = rnd(ne, ns, c.p_sens)
+        put(We, e, s, self._masks["sens_exc"], c.w_sens_exc)
+        put(We, i_, s, rnd(ni, ns, c.p_conn), c.w_sens_exc)
+        mk = rnd(ne, ne, c.p_conn)
+        np.fill_diagonal(mk, 0.0)
+        self._masks["exc_exc"] = mk
+        put(We, e, e, mk, c.w_ee)
+        put(We, i_, e, rnd(ni, ne, 2 * c.p_conn), c.w_ei)
+        self._masks["inh_exc"] = rnd(ne, ni, 2 * c.p_conn)
+        put(Wi, e, i_, self._masks["inh_exc"], c.w_ie)
+        put(Wi, i_, i_, rnd(ni, ni, 2 * c.p_conn), c.w_ii)
+        self._masks["exc_motor"] = rnd(N_MUSCLE * m, ne, c.p_motor)
+        put(We, mo, e, self._masks["exc_motor"], c.w_exc_motor)
+        put(Wi, mo, i_, rnd(N_MUSCLE * m, ni, c.p_conn), c.w_inh_motor)
+        if "reflexes" in self.components:
+            self._spinal(We, Wi)
+        np.fill_diagonal(We, 0.0)
+        np.fill_diagonal(Wi, 0.0)
+        self._WeT = np.ascontiguousarray(We.T)
+        self._WiT = np.ascontiguousarray(Wi.T)
+
+        # plastični blokovi DA-STDP: (pre, post, maska, težine u nS)
+        self._blocks = {}
+        for key, (pr, po) in {"sens_exc": (s, e), "exc_exc": (e, e), "exc_motor": (e, mo)}.items():
+            self._blocks[key] = (pr, po, self._masks[key], We[po, pr].copy())
+        w0 = np.concatenate([b[3][b[2] > 0] for b in self._blocks.values()])
+        self._wmax = c.w_max_factor * float(w0.mean())
+        self._w_ie = Wi[e, i_].copy()
+        self._w_ie_max = 10.0 * c.w_ie
+
+        self._V0 = c.E_L + g.uniform(0, 8, N)
+        self._tau_w = g.uniform(c.tau_w_lo_ms, c.tau_w_hi_ms, N)
+        b = np.zeros(N)
+        b[e] = c.w_adapt_inc_pA
+        b[mo] = c.w_adapt_inc_pA
+        self._b = b
+        bias = np.zeros(N)
+        bias[s] = c.sensory_bias_nA
+        bias[e] = c.bias_exc_nA
+        bias[i_] = c.bias_inh_nA
+        bias[mo] = c.bias_motor_nA
+        self._bias = bias
+        target = np.zeros(N)
+        target[e] = c.ip_target_exc_Hz
+        target[mo] = c.ip_target_motor_Hz
+        self._ip_target = target
+        self._ip_mask = target > 0
+        # mape koje kreću od nule
+        self.dep_C = np.zeros((N_MUSCLE, N_AFFERENT))
+        self.dep_M = np.zeros((N_MUSCLE, N_AFFERENT))
+        self.cb_W = np.zeros((N_AFFERENT, N_AFFERENT + N_MUSCLE + 1))
+        self.theta = np.zeros(N)
+        self._dt = None
+        self._init_dynamic()
+
+    def _spinal(self, We, Wi):
+        """Urođeno kičmeno ožičenje (isto za svaki zadatak)."""
+        c, m = self.cfg, self.cfg.motor_pool_size
+        so = self.sl_s.start
+        mo = self.sl_m.start
+        for k in range(N_MUSCLE):
+            pool = slice(mo + k * m, mo + (k + 1) * m)
+            anta = slice(mo + antagonist(k) * m, mo + (antagonist(k) + 1) * m)
+            ia = so + IA[k] * PER_AFF
+            ib = so + IB[k] * PER_AFF
+            for j in (ia, ia + 1):            # on-neuroni vretena Ia
+                We[pool, j] += c.w_ia_homonymous
+                Wi[anta, j] += c.w_ia_reciprocal
+            for j in (ib, ib + 1):            # on-neuroni tetive Ib
+                Wi[pool, j] += c.w_ib_autogenic
