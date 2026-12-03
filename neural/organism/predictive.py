@@ -141,3 +141,8 @@ class PredictiveModel:
         self.lp = float(np.maximum(self._e2s - self._e2f, 0.0).sum()) / tot
         self.next_pred = np.mean([self.Wo[0, k] @ feats[k] for k in range(len(self.masks))], axis=0)
         self.steps += 1
+
+    # ------------------------------------------------------------ očitavanja
+    def gain_vs_linear(self) -> list:
+        """Koliko je greška manja od kontrolnog modela bez stanja (po horizontu), 0..1."""
+        return [float(1.0 - self.mse[i] / (self.mse_lin[i] + 1e-12)) for i in range(len(self.horizons))]
