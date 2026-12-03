@@ -108,3 +108,47 @@ class LightWorld:
             s = np.zeros(self.D)
             s[0] = 1.0
         return s
+
+    # ------------------------------------------------------------- mehanika
+    def step(self, P, V, dt_ms):
+        """Kontakt tela sa predmetima i kretanje predmeta. Vraća sile na tri tačke tela (N)."""
+        dt = dt_ms * 1e-3
+        m = self.mask
+        Fb = np.zeros_like(self.pos)
+        Fp = np.zeros((3, self.D))
+        Pp = P * m
+        for i in range(3):
+            d = (Pp[i] - self.pos)
+            dist = np.sqrt((d * d).sum(1)) + 1e-12
+            pen = self.rad + BODY_R_M - dist
+            hit = pen > 0
+            if hit.any():
+                n = d[hit] / dist[hit][:, None]
+                vrel = ((V[i] * m - self.vel[hit]) * n).sum(1)
+                f = np.maximum(2.0e4 * pen[hit] - 100.0 * vrel, 0.0)[:, None] * n   # kontakt samo gura
+                Fp[i] += f.sum(0)
+                Fb[hit] -= f
+        nb = len(self.rad)
+        for a in range(nb):
+            for b in range(a + 1, nb):
+                d = self.pos[a] - self.pos[b]
+                dist = math.sqrt(float(d @ d)) + 1e-12
+                pen = self.rad[a] + self.rad[b] - dist
+                if pen > 0:
+                    n = d / dist
+                    vrel = float((self.vel[a] - self.vel[b]) @ n)
+                    f = max(2.0e4 * pen - 50.0 * vrel, 0.0) * n
+                    Fb[a] += f
+                    Fb[b] -= f
+        pen = np.abs(self.pos) + self.rad[:, None] - self.box
+        Fb += np.where(pen > 0, -(2.0e4 * pen + 100.0 * self.vel * np.sign(self.pos)) * np.sign(self.pos), 0.0)
+        Fb *= m
+        Vt = self.vel + dt / self.mass[:, None] * Fb
+        sp = np.sqrt((Vt * Vt).sum(1))
+        N = self.mass * self.gacc
+        stick = sp <= self.mu_s * N * dt / self.mass
+        red = np.where(stick, 0.0, np.maximum(0.0, 1.0 - self.mu_k * N * dt / self.mass / np.maximum(sp, 1e-12)))
+        self.vel = Vt * red[:, None] * m
+        self.pos = self.pos + dt * self.vel
+        self.contact_F = Fp
+        return Fp
