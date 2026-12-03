@@ -32,6 +32,8 @@ from dataclasses import dataclass, asdict, replace
 
 import numpy as np
 
+from neural.worlds.light import LightWorld
+
 
 def _seq(entropy):
     """Izvor slučajnosti; None = operativni sistem."""
@@ -64,6 +66,7 @@ class WorldSpec:
     escape_hold_ms: float = 2000.0
     drift_tilt: float = 0.0       # "lazni" svet: std nasumičnog nagiba tla (bez jedinica, tangens ugla)
     drift_tau_s: float = 20.0     # vremenska konstanta tog nagiba
+    light: bool = False           # svetlo i predmeti u osvojenom prostoru (F1V, neural/worlds/light.py)
 
     def __post_init__(self):
         if int(self.dims) < 1:
@@ -79,6 +82,7 @@ PRESETS = {
     "linija": WorldSpec(dims=1, trench=False),
     "prazan": WorldSpec(trench=False),
     "lazni": WorldSpec(trench=False, drift_tilt=0.12),
+    "rov_svetlo": WorldSpec(light=True),
 }
 
 
@@ -103,6 +107,7 @@ class GeometricWorld:
         self._rng = np.random.default_rng(ss)
         self.mass_kg = float(body["mass_kg"]) if body else 3.5
         self.length_m = float(body["length_m"]) if body else 0.5
+        self._eyes = body.get("eyes") if body else None
         D = self.spec.dims
         j = np.arange(D)
         self._slope = np.where(j == 0, 0.0, self.spec.slope)
@@ -141,6 +146,9 @@ class GeometricWorld:
         self._Vh_prev = np.zeros(D)
         self._acc = np.zeros(D)
         self._drift = np.zeros(D)
+        self.light = LightWorld(D, s.half_box_m, self.geometry_seed, g=s.g) if s.light else None
+        self._render_acc = 1e9
+        self._radiance = None
 
     # ------------------------------------------------------- geometrija tela
     def geometry(self) -> dict:
