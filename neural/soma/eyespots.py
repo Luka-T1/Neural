@@ -22,3 +22,42 @@ def eye_anatomy(max_dims: int = 64) -> dict:
     g = np.random.default_rng(EYE_SEED)
     raw = g.standard_normal((N_EYES, max_dims))
     return {"point": list(EYE_POINTS), "raw": raw}
+
+
+class Eyespots:
+    def __init__(self, rng: np.random.Generator, mode: str = "on", tau_adapt_ms: float = 2000.0,
+                 noise: float = 0.02, R0: float = 0.01):
+        if mode not in ("on", "off", "shuffled"):
+            raise ValueError(mode)
+        self.mode = mode
+        self._rng = rng
+        self.tau = tau_adapt_ms
+        self.noise = noise
+        self.R0 = R0
+        self._mean = None
+        self._buf = []
+        self._delay = 0
+        self._block = 0.0
+        self.out = np.full(N_EYES * N_BANDS, 0.5)
+
+    def sense(self, radiance, dt_ms: float) -> np.ndarray:
+        if self.mode == "off" or radiance is None:
+            x = np.full(N_EYES * N_BANDS, 0.5)
+        else:
+            lg = np.log1p(np.asarray(radiance, float).ravel() / self.R0)
+            if self._mean is None:
+                self._mean = lg.copy()
+            self._mean += dt_ms / self.tau * (lg - self._mean)
+            x = 0.5 + 0.4 * (lg - self._mean) + 0.1 * lg
+            if self.mode == "shuffled":
+                self._buf.append(x)
+                if len(self._buf) > 120000:
+                    self._buf.pop(0)
+                self._block -= dt_ms
+                if self._block <= 0:
+                    self._block = 10000.0
+                    self._delay = int(self._rng.integers(30000, 120000))
+                x = self._buf[max(0, len(self._buf) - 1 - self._delay)] if len(self._buf) > 1000 else np.full_like(x, 0.5)
+        x = x + self.noise * self._rng.standard_normal(x.shape)
+        self.out = np.clip(x, 0.0, 2.0)
+        return self.out
