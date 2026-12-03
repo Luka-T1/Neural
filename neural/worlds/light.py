@@ -152,3 +152,84 @@ class LightWorld:
         self.pos = self.pos + dt * self.vel
         self.contact_F = Fp
         return Fp
+
+    # ------------------------------------------------------------- svetlo
+    def _hit(self, o, d, skip=-1):
+        """Najbliži presek zraka (u osvojenom prostoru) sa perlom ili zidom. Vraća (t, indeks ili -1, normala)."""
+        oc = o[None, :] - self.pos
+        b = oc @ d
+        c = (oc * oc).sum(1) - self.rad ** 2
+        disc = b * b - c
+        t = np.where(disc > 0, -b - np.sqrt(np.maximum(disc, 0.0)), np.inf)
+        t = np.where(t > 1e-6, t, np.inf)
+        if 0 <= skip < len(t):
+            t[skip] = np.inf
+        j = int(np.argmin(t)) if len(t) else -1
+        tb = t[j] if j >= 0 else np.inf
+        # zid kutije
+        with np.errstate(divide="ignore", invalid="ignore"):
+            tw = np.where(np.abs(d) > 1e-9, (np.sign(d) * self.box - o) / d, np.inf)
+        tw = np.where(tw > 1e-6, tw, np.inf)
+        aw = int(np.argmin(tw))
+        if tw[aw] < tb:
+            n = np.zeros(self.D)
+            n[aw] = -np.sign(d[aw])
+            return float(tw[aw]), -1, n
+        h = o + tb * d
+        return float(tb), j, _unit(h - self.pos[j])
+
+    def _visible(self, h, target_dir, dist, skip):
+        """Da li je put od tačke h u pravcu izvora slobodan (senka)."""
+        oc = h[None, :] - self.pos
+        b = oc @ target_dir
+        c = (oc * oc).sum(1) - self.rad ** 2
+        disc = b * b - c
+        t = np.where(disc > 0, -b - np.sqrt(np.maximum(disc, 0.0)), np.inf)
+        if 0 <= skip < len(t):
+            t[skip] = np.inf
+        return not bool(np.any((t > 1e-6) & (t < dist)))
+
+    def _shade(self, h, n, idx):
+        k = self.k
+        E = self.ambient.copy()
+        s = self.sun_dir()
+        cs = float(n @ s)
+        if cs > 0 and self._visible(h, s, 1e9, idx):
+            E = E + self.sun_E * cs
+        for L in range(len(self.lamp_P)):
+            l = self.lamp_pos[L] - h
+            r = math.sqrt(float(l @ l)) + 1e-9
+            ld = l / r
+            cl = float(n @ ld)
+            if cl > 0 and self._visible(h, ld, r, idx):
+                fall = max(r, 0.1) ** (k - 1)
+                E = E + self.lamp_P[L] * cl / fall * math.exp(-r / self.atten)
+        alb = self.wall_albedo if idx < 0 else self.albedo[idx]
+        return alb * E
+
+    def render(self, origins, dirs):
+        """origins (R, D) tačke receptora, dirs (R, J, D) pravci zraka u osvojenom prostoru. Vraća (R, N_BANDS)."""
+        m = self.mask
+        out = np.zeros((len(origins), N_BANDS))
+        for r in range(len(origins)):
+            o = origins[r] * m
+            acc = np.zeros(N_BANDS)
+            for d in dirs[r]:
+                t, idx, n = self._hit(o, d)
+                L = self._shade(o + t * d, n, idx) * math.exp(-t / self.atten)
+                # lampe se vide i direktno (mali svetleći diskovi poluprečnika 3 cm)
+                for Lp in range(len(self.lamp_P)):
+                    v = self.lamp_pos[Lp] - o
+                    tl = float(v @ d)
+                    if 0 < tl < t:
+                        off = v - tl * d
+                        if float(off @ off) < 0.03 ** 2:
+                            L = L + self.lamp_P[Lp] * 3.0 * math.exp(-tl / self.atten)
+                acc += L
+            out[r] = acc / max(len(dirs[r]), 1)
+        return out
+
+    def maturity(self, axis, t_ms):
+        return float(np.clip((t_ms - self.t_open[axis]) / self.mature_ms, 0.0, 1.0))
+
+    # ------------------------------------------------------------- receptori na telu
