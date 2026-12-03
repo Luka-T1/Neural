@@ -204,6 +204,8 @@ class GeometricWorld:
         F -= (share * W / (1.0 + gn2))[:, None] * G             # gravitacija niz kosinu
         pen = np.abs(self.P) - s.half_box_m
         Wf = np.where(pen > 0, -(s.k_wall_N_m * pen + s.c_wall_Ns_m * self.V * np.sign(self.P)) * np.sign(self.P), 0.0)
+        if self.light is not None:          # predmeti: kontakt kao kod zida, telo ga oseća kožom
+            Wf = Wf + self.light.step(self.P, self.V, dt_ms)
         F += Wf
         self._wall = Wf
         m = self.mass_kg / 3.0
