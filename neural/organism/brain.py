@@ -475,3 +475,35 @@ class Brain:
                 self.dep_C = c.dep_kappa * C / nC if nC > 0 else C
         self.dep_h += dt_u / c.dep_tau_h_ms * (-self.dep_y)
         self.dep_y = np.tanh(self.dep_C @ x + self.dep_h)
+
+    def _abstraction(self, dt_u):
+        """Šta od promena osećaja objašnjava sopstveni pokret, a šta ostaje neobjašnjeno."""
+        c = self.cfg
+        x = self._cb_in[list(EXTERO)]
+        p = self.pred[list(EXTERO)]
+        if self._abs_prev is None:
+            self._abs_prev, self._abs_pprev = x.copy(), p.copy()
+            return
+        dp = p - self._abs_pprev
+        r = self.pred_err[list(EXTERO)]
+        self._abs_prev, self._abs_pprev = x.copy(), p.copy()
+        a = dt_u / c.abs_tau_ms
+        self.C_exp += a * (np.outer(dp, dp) - self.C_exp)
+        self.C_res += a * (np.outer(r, r) - self.C_res)
+        self._abs_eval += dt_u
+        if self._abs_eval < c.abs_eval_ms:
+            return
+        self._abs_eval = 0.0
+        ev = np.clip(np.linalg.eigvalsh(self.C_exp), 0.0, None)
+        self.dims_self = float(ev.sum() ** 2 / (ev @ ev + 1e-30))
+        w, V = np.linalg.eigh(self.C_res)
+        w = np.clip(w, 0.0, None)
+        self.res_spectrum = w[::-1].copy()
+        # šum ostatka = medijana aktivnih pravaca (kanali koji se nikad ne pobude ne smeju spustiti prag)
+        act = w[w > 1e-3 * (w.max() + 1e-30)]
+        floor = float(np.median(act)) + 1e-12 if len(act) else 1.0
+        strong = w > c.abs_anomaly_factor * floor
+        self._anom_persist = 0.98 * self._anom_persist + 0.02 * strong[::-1]
+        k = int((self._anom_persist > c.abs_persist).sum())
+        self.anomalies = k
+        self.anomaly_dirs = V[:, ::-1][:, :k].T.copy() if k else np.zeros((0, len(EXTERO)))
