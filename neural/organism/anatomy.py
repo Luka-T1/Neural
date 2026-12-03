@@ -38,6 +38,8 @@ def _names():
             "ravnoteza_kanal_skretanje", "ravnoteza_kanal_uvrtanje"]
     out += ["unutra_energija", "unutra_zamor_misica"]
     out += ["miris_levo", "miris_desno"]
+    # vid (F1V): 8 receptora po telu x 6 širokih opsega; vidi samo prostor koji je organizam osvojio
+    out += [f"vid:{p}{i}:opseg{b}" for i, p in enumerate(("glava",) * 3 + ("sredina",) * 2 + ("rep",) * 3) for b in range(6)]
     return tuple(out)
 
 
@@ -51,7 +53,8 @@ SKIN = tuple(range(3 * N_MUSCLE, 3 * N_MUSCLE + 14))
 VESTIBULAR = tuple(range(SKIN[-1] + 1, SKIN[-1] + 6))
 INTERO = tuple(range(VESTIBULAR[-1] + 1, VESTIBULAR[-1] + 3))
 SMELL = tuple(range(INTERO[-1] + 1, INTERO[-1] + 3))
-assert SMELL[-1] == N_AFFERENT - 1
+VISION = tuple(range(SMELL[-1] + 1, SMELL[-1] + 1 + 48))
+assert VISION[-1] == N_AFFERENT - 1
 
 GROUPS = {
     "vretena": IA + II,
@@ -60,6 +63,7 @@ GROUPS = {
     "ravnoteza": VESTIBULAR,
     "unutrasnje": INTERO,
     "miris": SMELL,
+    "vid": VISION,
 }
 
 
