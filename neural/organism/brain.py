@@ -14,6 +14,9 @@ Delovi (po uzoru na čoveka; svaki se može isključiti radi ablacije):
 - "istdp": inhibitorna plastičnost (Vogels 2011) drži ravnotežu pobude i kočenja.
 - "cerebellum": mali mozak, model unapred. Iz eferentne kopije i trenutnih osećaja predviđa
   osećaje 20 ms unapred; senzorni neuroni greške dobijaju razliku (oduzimanje reaferencije).
+- "predictive": model sveta sa stanjem i nesigurnošću (neural/organism/predictive.py): rezervoar
+  pamti istoriju, ansambl čitača predviđa osećaje 10 i 100 ms unapred; neslaganje čitača je „ne znam“,
+  zajednička greška je šum. Kad postoji, apstrakcija i radoznalost koriste njega umesto malog mozga.
 - "curiosity": dopamin = napredak učenja (pad greške predviđanja; Oudeyer 2007), a ne sirova novost.
   Bez malog mozga ili bez ove komponente dopamin je novost sopstvenih osećaja.
 - "sleep": pritisak sna raste u budnosti i pada u snu (Borbely). U snu: mišićna atonija, češći
@@ -40,13 +43,14 @@ from dataclasses import dataclass, asdict, field
 import numpy as np
 
 from neural.organism.anatomy import N_AFFERENT, N_MUSCLE, IA, IB, SKIN, VESTIBULAR, antagonist
+from neural.organism.predictive import PredictiveModel
 
 def _seq(entropy):
     """Izvor slučajnosti života; None = operativni sistem (pravi izvor entropije)."""
     return entropy if isinstance(entropy, np.random.SeedSequence) else np.random.SeedSequence(entropy)
 
 
-COMPONENTS = ("reflexes", "twitches", "dep", "istdp", "cerebellum", "curiosity", "sleep",
+COMPONENTS = ("reflexes", "twitches", "dep", "istdp", "cerebellum", "predictive", "curiosity", "sleep",
               "abstraction", "babbling", "memory")
 EXTERO = SKIN + VESTIBULAR      # kanali kroz koje se oseća ono što nije samo sopstveni mišić
 PER_AFF = 5          # po kanalu: on, on, off, greška+, greška-
@@ -127,6 +131,10 @@ class BrainConfig:
     cb_delay_ms: float = 20.0
     cb_lr: float = 0.02
     cb_tau_in_ms: float = 20.0
+    # model sveta (rezervoar + ansambl)
+    wm_n_res: int = 200
+    wm_heads: int = 4
+    wm_step_ms: float = 10.0
     # radoznalost (napredak učenja)
     lp_tau_fast_ms: float = 1000.0
     lp_tau_slow_ms: float = 10000.0
@@ -273,6 +281,13 @@ class Brain:
         self.theta = np.zeros(N)
         self._dt = None
         self._init_dynamic()
+        self.wm = None
+        if "predictive" in self.components:
+            # poseban tok genoma: dodavanje komponente ne menja ostatak anatomije
+            self.wm = PredictiveModel(N_AFFERENT, N_MUSCLE, np.random.default_rng([self.genome_seed, 7]),
+                                 n_res=c.wm_n_res, n_heads=c.wm_heads, step_ms=c.wm_step_ms,
+                                 eval_channels=EXTERO)
+        self._wm_acc = 0.0
 
     def _spinal(self, We, Wi):
         """Urođeno kičmeno ožičenje (isto za svaki zadatak)."""
