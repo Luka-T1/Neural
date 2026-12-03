@@ -31,15 +31,15 @@ BRAINS = {
 
 
 def run_reasoning_life(brain="wm", world="rov", dims=4, genome_seed=0, minutes=30.0, entropy=None,
-                       permute=False, sample_ms=100.0, out_dir=None, dt_ms=1.0):
+                       permute=False, sample_ms=100.0, out_dir=None, dt_ms=1.0, eyes="on", name=None):
     ss = _seq(entropy)
     kids = ss.spawn(4)
-    soma = Soma(entropy=kids[1])
+    soma = Soma(entropy=kids[1], eyes=eyes)
     w = make_world(world, dims=dims, geometry_seed=genome_seed, entropy=kids[0], body=soma.physique())
     cfg = replace(BrainConfig(), components=BRAINS[brain])
     b = Brain(cfg, genome_seed=genome_seed, entropy=kids[2])
     ctl = PermutedController(b, np.random.default_rng(kids[3])) if permute else b
-    name = f"{brain}_{world}_D{dims}_g{genome_seed}" + ("_perm" if permute else "")
+    name = name or (f"{brain}_{world}_D{dims}_g{genome_seed}" + ("_perm" if permute else ""))
     led = None
     if out_dir:
         Path(out_dir).mkdir(parents=True, exist_ok=True)
@@ -96,6 +96,9 @@ def run_reasoning_life(brain="wm", world="rov", dims=4, genome_seed=0, minutes=3
         "anomalies_end": int(A[-1]), "anomaly_time_frac": float((A > 0).mean()),
         "first_anomaly_s": float(np.argmax(A > 0) * sample_ms / 1000.0) if (A > 0).any() else None,
         "energy_end": float(soma.energy),
+        "eyes": eyes,
+        "beads_moved_m": float(np.abs(w.light.pos - w.light._pos0).sum()) if getattr(w, "light", None) is not None else None,
+        "vision_dims": int(w.light.k) if getattr(w, "light", None) is not None else None,
         # sonde (druga polovina života)
         "r2_height_from_sense": ridge_cv_r2(S[half:], H[half:]),
         "r2_height_from_brain": ridge_cv_r2(Z[half:], H[half:]),
