@@ -501,13 +501,15 @@ class Brain:
     def _abstraction(self, dt_u):
         """Šta od promena osećaja objašnjava sopstveni pokret, a šta ostaje neobjašnjeno."""
         c = self.cfg
-        x = self._cb_in[list(EXTERO)]
-        p = self.pred[list(EXTERO)]
+        ex = list(EXTERO)
+        if self.wm is not None:
+            x, p, r = self.wm.z[ex], self.wm.pred[-1][ex], self.wm.err[-1][ex]   # horizont 100 ms
+        else:
+            x, p, r = self._cb_in[ex], self.pred[ex], self.pred_err[ex]
         if self._abs_prev is None:
             self._abs_prev, self._abs_pprev = x.copy(), p.copy()
             return
         dp = p - self._abs_pprev
-        r = self.pred_err[list(EXTERO)]
         self._abs_prev, self._abs_pprev = x.copy(), p.copy()
         a = dt_u / c.abs_tau_ms
         self.C_exp += a * (np.outer(dp, dp) - self.C_exp)
@@ -657,7 +659,12 @@ class Brain:
             if self._cb_acc >= c.cb_every_ms:
                 self._cerebellum(self._cb_acc)
                 self._cb_acc = 0.0
-        if "abstraction" in comps and "cerebellum" in comps:
+        if self.wm is not None:
+            self._wm_acc += dt
+            if self._wm_acc >= c.wm_step_ms:
+                self._wm_acc = 0.0
+                self.wm.step(self._cb_in, self._rate / c.r_max_Hz, learn=self.plasticity)
+        if "abstraction" in comps and ("cerebellum" in comps or self.wm is not None):
             self._abs_acc += dt
             if self._abs_acc >= c.abs_every_ms:
                 self._abstraction(self._abs_acc)
