@@ -22,3 +22,14 @@ def ridge_cv_r2(X, y, folds: int = 5, alpha: float = 10.0) -> float:
         w = np.linalg.solve(A.T @ A + alpha * len(tr) / 100.0 * np.eye(A.shape[1]), A.T @ (y[tr] - ym))
         pred[te] = ((X[te] - mu) / sd) @ w + ym
     return float(1.0 - np.mean((y - pred) ** 2) / np.var(y))
+
+
+def auc(score, label) -> float:
+    """Površina ispod ROC krive: verovatnoća da je slučajni pozitivan uzorak veći od negativnog."""
+    score = np.asarray(score, float)
+    label = np.asarray(label, bool)
+    p, q = score[label], score[~label]
+    if len(p) < 5 or len(q) < 5:
+        return float("nan")
+    r = np.argsort(np.argsort(np.concatenate([p, q]))) + 1.0
+    return float((r[: len(p)].sum() - len(p) * (len(p) + 1) / 2) / (len(p) * len(q)))
