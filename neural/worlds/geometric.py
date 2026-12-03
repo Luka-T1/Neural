@@ -57,6 +57,8 @@ class WorldSpec:
     c_wall_Ns_m: float = 200.0
     rot_diffusion: float = 4e-4   # pasivno okretanje bočnog pravca od neravnina tla (rad / sqrt(ms))
     escape_hold_ms: float = 2000.0
+    drift_tilt: float = 0.0       # "lazni" svet: std nasumičnog nagiba tla (bez jedinica, tangens ugla)
+    drift_tau_s: float = 20.0     # vremenska konstanta tog nagiba
 
     def __post_init__(self):
         if int(self.dims) < 1:
@@ -131,6 +133,7 @@ class GeometricWorld:
         self._wall = np.zeros((3, D))
         self._Vh_prev = np.zeros(D)
         self._acc = np.zeros(D)
+        self._drift = np.zeros(D)
 
     # ------------------------------------------------------- geometrija tela
     def geometry(self) -> dict:
@@ -148,12 +151,15 @@ class GeometricWorld:
         s = self.spec
         a = np.abs(p) - s.trench_half_width_m
         on_ramp = (a > 0) & (a < self._run)
-        return np.where(on_ramp, np.sign(p) * self._slope, 0.0)
+        return np.where(on_ramp, np.sign(p) * self._slope, 0.0) + self._drift
 
     # ----------------------------------------------------------------- korak
     def step(self, drive: dict, dt_ms: float) -> dict:
         s, D = self.spec, self.spec.dims
         dt = dt_ms * 1e-3
+        if s.drift_tilt > 0 and D >= 2:       # Ornstein-Uhlenbeck nagib tla u skrivenim osama
+            a = dt / s.drift_tau_s
+            self._drift[1:] += -a * self._drift[1:] + s.drift_tilt * math.sqrt(2 * a) * self._rng.standard_normal(D - 1)
         H, M, T = self.P
         e, b1 = self.e, self.b1
         off = M - 0.5 * (H + T)
