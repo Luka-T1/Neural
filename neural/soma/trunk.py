@@ -60,3 +60,38 @@ class SomaConfig:
 
     def to_dict(self):
         return asdict(self)
+
+
+_SIGNED = np.zeros(N_AFFERENT, bool)
+_SIGNED[[VESTIBULAR[0], VESTIBULAR[1], VESTIBULAR[3], VESTIBULAR[4]]] = True
+_LO = np.where(_SIGNED, -2.0, 0.0)
+SIGNED_AFFERENTS = tuple(np.flatnonzero(_SIGNED).tolist())
+
+
+class Soma:
+    def __init__(self, config: SomaConfig | None = None, entropy=None):
+        self.cfg = config or SomaConfig()
+        ss = _seq(entropy)
+        self.entropy = int(ss.entropy)
+        self._rng = np.random.default_rng(ss)
+        self.reset()
+
+    def physique(self) -> dict:
+        return {"mass_kg": self.cfg.mass_kg, "length_m": self.cfg.length_m}
+
+    def reset(self):
+        c = self.cfg
+        self.a = np.zeros(N_MUSCLE)
+        self.phi = np.ones(N_MUSCLE)
+        self.glycogen = c.glycogen_J
+        self.fat = c.fat_J
+        self.energy = 1.0
+        self.lam = 0.0
+        self.nu = 0.0
+        self.theta = 0.0
+        self.q = np.zeros(N_PAIRS)
+        self.length = np.ones(N_MUSCLE)
+        self._len_prev = np.ones(N_MUSCLE)
+        self.loads = np.full(3, 1.0 / 3.0)
+        self.tension = np.zeros(N_MUSCLE)
+        self.aff = np.zeros(N_AFFERENT)
